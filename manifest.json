@@ -1,14 +1,13 @@
 {
-  "name": "ScriptLoaderGenerator",
+  "name": "Script-Loader-Generator",
   "short_name": "Script Loader",
   "description": "Kelola dan tampilkan script loadstring dengan rapi.",
   "lang": "id",
-  "dir": "ltr",
-  "start_url": "./",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#100e16",
-  "theme_color": "#F97316",
+  "theme_color": "#e8a548",
   "icons": [
     {
       "src": "icons/icon-192.png",

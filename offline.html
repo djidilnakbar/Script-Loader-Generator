@@ -3,124 +3,71 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#F97316">
-<title>Offline - Script Loader Generator</title>
+<title>Sedang offline - Script Loader Generator</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e8a548">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <style>
   :root{
-    --bg:#100e16;
-    --surface:#1c1826;
-    --line:#2c2637;
-    --text:#ece8f5;
-    --muted:#a39bb8;
-    --orange:#F97316;
-    --ink:#1a1508;
+    --bg:#100e16; --surface:#1c1826; --line:#2c2637; --text:#ece8f5; --muted:#8d84a3;
+    --accent:#e8a548; --accent-dim:rgba(232,165,72,0.14); --accent-ink:#1a1508;
+    --mono:ui-monospace, "JetBrains Mono", Consolas, monospace;
+    --sans:"Inter","Segoe UI",Roboto,sans-serif;
   }
-  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body{ margin:0; min-height:100%; }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%; margin:0;}
   body{
-    min-height:100vh;
-    min-height:100dvh;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    background:
-      radial-gradient(ellipse 700px 400px at 12% -10%, rgba(249,115,22,0.10), transparent 60%),
-      var(--bg);
-    color:var(--text);
-    font-family:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    padding:
-      max(24px, env(safe-area-inset-top, 0px))
-      max(20px, env(safe-area-inset-right, 0px))
-      max(24px, env(safe-area-inset-bottom, 0px))
-      max(20px, env(safe-area-inset-left, 0px));
+    background:var(--bg); color:var(--text); font-family:var(--sans);
+    display:flex; align-items:center; justify-content:center;
+    padding:max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
   }
-  .wrap{ width:100%; max-width:440px; }
-  .art{ display:block; width:100%; max-width:240px; height:auto; margin:0 0 28px; }
-  h1{
-    margin:0 0 10px;
-    font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size:22px;
-    line-height:1.3;
-    font-weight:700;
-    letter-spacing:0.2px;
+  .card{
+    width:100%; max-width:380px; text-align:center;
+    background:var(--surface); border:1px solid var(--line); border-radius:16px;
+    padding:28px 22px;
   }
-  p{ margin:0; color:var(--muted); font-size:14.5px; line-height:1.65; max-width:42ch; }
-  .btn{
-    display:inline-flex;
-    align-items:center;
-    justify-content:center;
-    gap:8px;
-    margin-top:24px;
-    min-height:48px;
-    padding:0 22px;
-    background:var(--orange);
-    color:var(--ink);
-    border:none;
-    border-radius:11px;
-    font-family:inherit;
-    font-size:14px;
-    font-weight:700;
-    cursor:pointer;
+  .ico{
+    width:56px; height:56px; margin:0 auto 16px; border-radius:16px;
+    background:var(--accent-dim); display:flex; align-items:center; justify-content:center;
   }
-  .btn svg{ width:16px; height:16px; flex-shrink:0; }
-  .btn:active{ transform:scale(0.97); }
-  .btn:focus-visible{ outline:2px solid var(--orange); outline-offset:3px; }
-  .status{
-    display:flex;
-    align-items:flex-start;
-    gap:8px;
-    margin-top:18px;
-    font-size:12.5px;
-    line-height:1.55;
-    color:var(--muted);
+  .ico svg{ width:28px; height:28px; }
+  h1{ margin:0 0 8px; font-family:var(--mono); font-size:17px; font-weight:700; }
+  p{ margin:0 0 20px; font-size:13px; line-height:1.6; color:var(--muted); }
+  button{
+    position:relative; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    background:var(--accent); color:var(--accent-ink); border:none; border-radius:11px;
+    font-family:var(--sans); font-size:13.5px; font-weight:700; padding:12px 20px; cursor:pointer;
+    transition:transform .1s ease;
   }
-  .status svg{ width:14px; height:14px; flex-shrink:0; margin-top:2px; color:var(--orange); }
-  @media (max-width:360px){
-    .btn{ width:100%; }
-  }
+  button::after{ content:""; position:absolute; inset:-4px 0; }
+  button:active{ transform:scale(0.97); }
+  button:focus-visible{ outline:2px solid var(--text); outline-offset:2px; }
+  button svg{ width:15px; height:15px; flex-shrink:0; }
 </style>
 </head>
 <body>
-  <main class="wrap">
-    <svg class="art" viewBox="0 0 240 150" fill="none" role="img" aria-label="Jendela terminal dengan garis koneksi yang terputus">
-      <rect x="10" y="10" width="220" height="100" rx="12" fill="#1c1826" stroke="#2c2637" stroke-width="2"></rect>
-      <line x1="10" y1="34" x2="230" y2="34" stroke="#2c2637" stroke-width="2"></line>
-      <circle cx="28" cy="22" r="4" fill="#2c2637"></circle>
-      <circle cx="42" cy="22" r="4" fill="#2c2637"></circle>
-      <circle cx="56" cy="22" r="4" fill="#2c2637"></circle>
-      <polyline points="34,56 52,72 34,88" stroke="#F97316" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"></polyline>
-      <line x1="64" y1="90" x2="96" y2="90" stroke="#F97316" stroke-width="6" stroke-linecap="round"></line>
-      <line x1="24" y1="132" x2="92" y2="132" stroke="#635a78" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 10"></line>
-      <line x1="148" y1="132" x2="216" y2="132" stroke="#635a78" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 10"></line>
-      <circle cx="120" cy="132" r="13" fill="#100e16" stroke="#F97316" stroke-width="3"></circle>
-      <line x1="115" y1="127" x2="125" y2="137" stroke="#F97316" stroke-width="3" stroke-linecap="round"></line>
-      <line x1="125" y1="127" x2="115" y2="137" stroke="#F97316" stroke-width="3" stroke-linecap="round"></line>
-    </svg>
-
-    <h1>Tidak ada koneksi internet</h1>
-    <p>Halaman ini belum tersimpan di perangkat. Sambungkan ke internet, lalu muat ulang.</p>
-
-    <button class="btn" id="retryBtn" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-      Muat ulang
-    </button>
-
-    <div class="status" role="status">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-      <span>Halaman dimuat ulang otomatis saat internet kembali.</span>
+  <main class="card">
+    <div class="ico" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#e8a548" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="1" y1="1" x2="23" y2="23"></line>
+        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+        <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+        <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+        <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+        <line x1="12" y1="20" x2="12.01" y2="20"></line>
+      </svg>
     </div>
+    <h1>Sedang offline</h1>
+    <p>Halaman ini belum tersimpan di perangkat dan koneksi internet sedang tidak tersedia. Periksa koneksi, lalu coba lagi.</p>
+    <button type="button" id="retry">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+      Coba lagi
+    </button>
   </main>
-
   <script>
-    (function () {
-      var retryBtn = document.getElementById('retryBtn');
-      retryBtn.addEventListener('click', function () {
-        window.location.reload();
-      });
-      window.addEventListener('online', function () {
-        window.location.reload();
-      });
-    })();
+    document.getElementById('retry').addEventListener('click', function(){ window.location.reload(); });
   </script>
 </body>
 </html>

@@ -5,15 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Script Loader Generator</title>
 
-<!-- PWA -->
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#F97316">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Script Loader">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e8a548">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -309,104 +304,7 @@
     padding:2px 16px;
   }
 
-  /* tombol install PWA */
   .top .top-text{ flex:1 1 180px; min-width:0; }
-  #installBtn{
-    display:none;
-    align-items:center;
-    justify-content:center;
-    gap:7px;
-    margin-left:auto;
-    flex-shrink:0;
-    min-height:44px;
-    background:#F97316;
-    color:#1a1508;
-    border:none;
-    font-family:var(--sans);
-    font-weight:700;
-    font-size:12.5px;
-    padding:0 16px;
-    border-radius:9px;
-    cursor:pointer;
-  }
-  #installBtn.show{ display:inline-flex; }
-  #installBtn svg{ width:14px; height:14px; }
-  #installBtn:active{ transform:scale(0.97); }
-  #installBtn:focus-visible,
-  .pwa-btn:focus-visible,
-  .pwa-close:focus-visible{ outline:2px solid #F97316; outline-offset:2px; }
-  @media (max-width:480px){
-    #installBtn.show{ flex:1 1 100%; margin-left:0; }
-  }
-
-  /* petunjuk iPhone dan pemberitahuan versi baru */
-  .pwa-note{
-    position:relative;
-    z-index:1;
-    flex-shrink:0;
-    display:flex;
-    align-items:center;
-    gap:10px;
-    margin:14px 20px 0;
-    padding:4px 4px 4px 14px;
-    background:var(--surface);
-    border:1px solid var(--line);
-    border-radius:11px;
-    color:var(--muted);
-    font-size:12px;
-    line-height:1.55;
-  }
-  .pwa-note[hidden]{ display:none; }
-  .pwa-note > svg{ width:14px; height:14px; flex-shrink:0; color:var(--muted-2); }
-  .pwa-note p{ margin:0; flex:1; min-width:0; padding:8px 0; }
-  .pwa-close{
-    width:44px;
-    height:44px;
-    flex-shrink:0;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    background:transparent;
-    border:none;
-    color:var(--muted);
-    border-radius:9px;
-    cursor:pointer;
-  }
-  .pwa-close svg{ width:16px; height:16px; }
-  .update-bar{
-    position:fixed;
-    left:max(16px, env(safe-area-inset-left, 0px));
-    right:max(16px, env(safe-area-inset-right, 0px));
-    bottom:calc(env(safe-area-inset-bottom, 0px) + 16px);
-    z-index:20;
-    max-width:440px;
-    margin:0 auto;
-    display:flex;
-    align-items:center;
-    gap:8px;
-    padding:6px 6px 6px 16px;
-    background:var(--surface-2);
-    border:1px solid #F97316;
-    border-radius:12px;
-    box-shadow:0 10px 28px rgba(0,0,0,0.45);
-    font-size:13px;
-    font-weight:600;
-  }
-  .update-bar[hidden]{ display:none; }
-  .update-bar span{ flex:1; min-width:0; }
-  .pwa-btn{
-    min-height:44px;
-    padding:0 16px;
-    background:#F97316;
-    color:#1a1508;
-    border:none;
-    border-radius:9px;
-    font-family:var(--sans);
-    font-weight:700;
-    font-size:13px;
-    cursor:pointer;
-  }
-  .pwa-btn:disabled{ opacity:0.6; cursor:default; }
 
   #clipboardHelper{
     position:fixed;
@@ -414,9 +312,172 @@
     left:-1000px;
     opacity:0;
   }
+
+  /* ===== PWA: banner install + tombol install ===== */
+  .top{ flex-wrap:nowrap; }
+  .top .top-text h1{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .pwa-banner{
+    position:fixed;
+    z-index:100;
+    top:calc(env(safe-area-inset-top, 0px) + 8px);
+    left:50%;
+    transform:translateX(-50%);
+    width:min(440px, calc(100% - 24px));
+    height:52px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:0 10px 0 12px;
+    border-radius:16px;
+    border:1px solid var(--line);
+    background:#2c2329;
+    background:color-mix(in srgb, var(--accent) 8%, var(--surface));
+    color:var(--text);
+    box-shadow:0 6px 20px rgba(0,0,0,0.28);
+    overflow:hidden;
+  }
+  .pwa-banner[hidden]{ display:none; }
+  .pwa-banner-ico{
+    flex-shrink:0;
+    width:32px; height:32px;
+    border-radius:10px;
+    background:var(--accent-dim);
+    color:var(--accent);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .pwa-banner-ico svg{ width:18px; height:18px; }
+  .pwa-banner .ico-share{ display:none; }
+  .pwa-banner.is-ios .ico-share{ display:block; }
+  .pwa-banner.is-ios .ico-dl{ display:none; }
+  .pwa-banner.is-ios .pwa-banner-btn{ display:none; }
+  .pwa-banner-text{
+    flex:1 1 auto;
+    min-width:0;
+    font-family:var(--sans);
+    font-size:14px;
+    font-weight:600;
+    line-height:1.2;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .pwa-banner-btn{
+    position:relative;
+    flex-shrink:0;
+    height:34px;
+    padding:0 14px;
+    border:none;
+    border-radius:10px;
+    background:var(--accent);
+    color:var(--accent-ink);
+    font-family:var(--sans);
+    font-size:13px;
+    font-weight:600;
+    line-height:1;
+    white-space:nowrap;
+    cursor:pointer;
+    transition:transform .1s ease;
+  }
+  .pwa-banner-btn::after{ content:""; position:absolute; top:-5px; bottom:-5px; left:-4px; right:-4px; }
+  .pwa-banner-btn:active{ transform:scale(0.97); }
+  .pwa-banner-btn:focus-visible{ outline:2px solid var(--text); outline-offset:2px; }
+  .pwa-bar{
+    position:absolute;
+    left:0; right:0; bottom:0;
+    height:2px;
+    pointer-events:none;
+  }
+  .pwa-bar i{
+    display:block;
+    height:100%;
+    background:var(--accent);
+    transform-origin:left center;
+  }
+  @keyframes pwaIn{
+    from{ opacity:0; transform:translateX(-50%) translateY(-16px); }
+    to{ opacity:1; transform:translateX(-50%) translateY(0); }
+  }
+  @keyframes pwaOut{
+    from{ opacity:1; transform:translateX(-50%) translateY(0); }
+    to{ opacity:0; transform:translateX(-50%) translateY(-16px); }
+  }
+  @keyframes pwaFadeIn{
+    from{ opacity:0; transform:translateX(-50%); }
+    to{ opacity:1; transform:translateX(-50%); }
+  }
+  @keyframes pwaFadeOut{
+    from{ opacity:1; transform:translateX(-50%); }
+    to{ opacity:0; transform:translateX(-50%); }
+  }
+  @keyframes pwaBar{
+    from{ transform:scaleX(1); }
+    to{ transform:scaleX(0); }
+  }
+  @keyframes pwaPop{
+    from{ opacity:0; transform:scale(0.9); }
+    to{ opacity:1; transform:scale(1); }
+  }
+  @keyframes pwaPopFade{
+    from{ opacity:0; }
+    to{ opacity:1; }
+  }
+  .pwa-banner.is-in{ animation:pwaIn 220ms ease-out both; }
+  .pwa-banner.is-out{ animation:pwaOut 220ms ease-in both; }
+  .pwa-banner.is-in .pwa-bar i{ animation:pwaBar 2000ms linear 220ms both; }
+  .pwa-banner.is-out .pwa-bar i{ transform:scaleX(0); }
+
+  .pwa-install-btn{
+    position:relative;
+    flex-shrink:0;
+    margin-left:auto;
+    align-self:center;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    height:36px;
+    padding:0 14px;
+    border-radius:999px;
+    border:1px solid rgba(255,255,255,0.18);
+    background:var(--accent);
+    color:var(--accent-ink);
+    font-family:var(--sans);
+    font-size:14px;
+    font-weight:600;
+    line-height:1;
+    white-space:nowrap;
+    cursor:pointer;
+    box-shadow:0 2px 10px rgba(232,165,72,0.25);
+    transition:transform .1s ease;
+  }
+  .pwa-install-btn[hidden]{ display:none; }
+  .pwa-install-btn::after{ content:""; position:absolute; top:-4px; bottom:-4px; left:0; right:0; }
+  .pwa-install-btn svg{ width:16px; height:16px; flex-shrink:0; }
+  .pwa-install-btn:active{ transform:scale(0.97); }
+  .pwa-install-btn:focus-visible{ outline:2px solid var(--text); outline-offset:2px; }
+  .pwa-install-btn.is-entering{ animation:pwaPop 200ms ease-out; }
+
+  @media (prefers-reduced-motion: reduce){
+    .pwa-banner.is-in{ animation-name:pwaFadeIn; }
+    .pwa-banner.is-out{ animation-name:pwaFadeOut; }
+    .pwa-bar{ display:none; }
+    .pwa-install-btn.is-entering{ animation-name:pwaPopFade; }
+    .pwa-banner-btn, .pwa-install-btn{ transition:none; }
+  }
 </style>
 </head>
 <body>
+
+<div class="pwa-banner" id="pwaBanner" role="status" aria-live="polite" hidden>
+  <span class="pwa-banner-ico" aria-hidden="true">
+    <svg class="ico-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+    <svg class="ico-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
+  </span>
+  <span class="pwa-banner-text" id="pwaBannerText">Pasang aplikasi ini</span>
+  <button type="button" class="pwa-banner-btn" id="pwaBannerBtn">Install</button>
+  <span class="pwa-bar" aria-hidden="true"><i></i></span>
+</div>
 
 <div class="top">
   <div class="mark">
@@ -429,17 +490,9 @@
     <h1>Script Loader Generator</h1>
     <p>Kelola dan tampilkan script loadstring kamu dengan rapi.</p>
   </div>
-  <button id="installBtn" type="button" hidden>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-    Install Aplikasi
-  </button>
-</div>
-
-<div class="pwa-note" id="iosHint" role="note" hidden>
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-  <p>Untuk memasang di iPhone atau iPad: ketuk tombol Bagikan di Safari, lalu pilih Tambah ke Layar Utama.</p>
-  <button class="pwa-close" id="iosHintClose" type="button" aria-label="Tutup petunjuk">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+  <button type="button" class="pwa-install-btn" id="pwaInstallBtn" aria-label="Install aplikasi" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+    <span>Install</span>
   </button>
 </div>
 
@@ -539,14 +592,6 @@
       </div>
     </div>
   </div>
-</div>
-
-<div class="update-bar" id="updateBar" role="status" hidden>
-  <span>Versi baru tersedia.</span>
-  <button class="pwa-btn" id="updateBtn" type="button">Perbarui</button>
-  <button class="pwa-close" id="updateClose" type="button" aria-label="Tutup pemberitahuan">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-  </button>
 </div>
 
 <textarea id="clipboardHelper" readonly></textarea>
@@ -651,138 +696,173 @@
   // init
   renderCode(DEFAULT_URL);
 
-  /* ===== PWA: service worker, tombol install, dan pembaruan ===== */
-  const installBtn    = document.getElementById('installBtn');
-  const iosHint       = document.getElementById('iosHint');
-  const iosHintClose  = document.getElementById('iosHintClose');
-  const updateBar     = document.getElementById('updateBar');
-  const updateBtn     = document.getElementById('updateBtn');
-  const updateClose   = document.getElementById('updateClose');
-  let deferredPrompt  = null;
-  let waitingWorker   = null;
-  let updateRequested = false;
+</script>
+
+<script>
+(function(){
+  'use strict';
+
+  var BANNER_DELAY_MS = 1000;
+  var ANIM_MS = 220;
+  var VISIBLE_MS = 2000;
+
+  var banner     = document.getElementById('pwaBanner');
+  var bannerBtn  = document.getElementById('pwaBannerBtn');
+  var bannerText = document.getElementById('pwaBannerText');
+  var topBtn     = document.getElementById('pwaInstallBtn');
+
+  function onReady(fn){
+    if(document.readyState === 'complete'){ fn(); }
+    else{ window.addEventListener('load', fn); }
+  }
+
+  /* Pendaftaran service worker */
+  if('serviceWorker' in navigator){
+    onReady(function(){
+      navigator.serviceWorker.register('./service-worker.js', { scope: './' }).catch(function(){
+        /* Gagal mendaftar (mis. bukan HTTPS): situs tetap berjalan normal */
+      });
+    });
+  }
+
+  if(!banner || !bannerBtn || !bannerText || !topBtn){ return; }
+
+  var deferredPrompt = null;
+  var installed = false;
+  var delayDone = false;
+  var bannerShown = false;
+  var bannerActive = false;
+  var timer = null;
 
   function isStandalone(){
-    return window.matchMedia('(display-mode: standalone)').matches ||
-           window.navigator.standalone === true;
-  }
-
-  function isIos(){
-    const ua = navigator.userAgent || '';
-    return /iphone|ipad|ipod/i.test(ua) ||
-           (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-  }
-
-  function showInstall(show){
-    installBtn.hidden = !show;
-    installBtn.classList.toggle('show', show);
-  }
-
-  function iosHintDismissed(){
-    try{ return localStorage.getItem('pwa-ios-hint') === '1'; }
-    catch(e){ return false; }
-  }
-
-  function dismissIosHint(){
-    iosHint.hidden = true;
-    try{ localStorage.setItem('pwa-ios-hint', '1'); }
-    catch(e){ /* penyimpanan tidak tersedia */ }
-  }
-
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();          // cegah mini-infobar bawaan
-    if (isStandalone()) return;
-    deferredPrompt = e;
-    showInstall(true);
-  });
-
-  installBtn.addEventListener('click', async () => {
-    const promptEvent = deferredPrompt;
-    deferredPrompt = null;       // prompt hanya bisa dipakai sekali
-    showInstall(false);
-    if (!promptEvent) return;
     try{
-      await promptEvent.prompt();
-      const choice = await promptEvent.userChoice;
-      console.log('[PWA] Pilihan pengguna:', choice.outcome);
-    }catch(err){
-      console.error('[PWA] Gagal menampilkan dialog install:', err);
-    }
-  });
-
-  window.addEventListener('appinstalled', () => {
-    console.log('[PWA] Aplikasi terpasang');
-    deferredPrompt = null;
-    showInstall(false);
-    iosHint.hidden = true;
-  });
-
-  // sembunyikan tombol jika sudah berjalan sebagai aplikasi
-  if (isStandalone()) {
-    showInstall(false);
-  }
-  window.matchMedia('(display-mode: standalone)').addEventListener('change', (e) => {
-    if (e.matches) showInstall(false);
-  });
-
-  // petunjuk manual untuk iPhone dan iPad (tidak ada beforeinstallprompt)
-  if (isIos() && !isStandalone() && !iosHintDismissed()) {
-    iosHint.hidden = false;
-  }
-  iosHintClose.addEventListener('click', dismissIosHint);
-
-  // pemberitahuan versi baru
-  function showUpdate(worker){
-    waitingWorker = worker;
-    updateBar.hidden = false;
+      if(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches){ return true; }
+    }catch(e){}
+    return window.navigator.standalone === true;
   }
 
-  function watchInstalling(worker){
-    worker.addEventListener('statechange', () => {
-      if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-        showUpdate(worker);
-      }
-    });
+  function detectIosSafari(){
+    var ua = navigator.userAgent || '';
+    var iosDevice = /iPhone|iPad|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if(!iosDevice){ return false; }
+    return !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA/.test(ua);
+  }
+  var iosSafari = detectIosSafari();
+
+  function canInstall(){
+    return !installed && !isStandalone() && (deferredPrompt !== null || iosSafari);
   }
 
-  updateBtn.addEventListener('click', () => {
-    if (!waitingWorker) {
-      window.location.reload();
+  function clearTimer(){
+    if(timer !== null){ clearTimeout(timer); timer = null; }
+  }
+
+  function hideTopBtn(){
+    topBtn.hidden = true;
+    topBtn.classList.remove('is-entering');
+  }
+
+  function refreshTopBtn(){
+    if(!canInstall() || bannerActive || !bannerShown){ hideTopBtn(); return; }
+    if(!topBtn.hidden){ return; }
+    topBtn.hidden = false;
+    topBtn.classList.remove('is-entering');
+    void topBtn.offsetWidth;
+    topBtn.classList.add('is-entering');
+  }
+
+  function hideBannerNow(){
+    clearTimer();
+    banner.classList.remove('is-in', 'is-out');
+    banner.hidden = true;
+    bannerActive = false;
+  }
+
+  function finishBanner(){
+    timer = null;
+    hideBannerNow();
+    refreshTopBtn();
+  }
+
+  function startExit(){
+    timer = null;
+    banner.classList.remove('is-in');
+    banner.classList.add('is-out');
+    timer = setTimeout(finishBanner, ANIM_MS);
+  }
+
+  function showBanner(){
+    if(bannerActive || !canInstall()){ return; }
+    var ios = (deferredPrompt === null) && iosSafari;
+    bannerActive = true;
+    bannerShown = true;
+    banner.classList.toggle('is-ios', ios);
+    bannerText.textContent = ios ? 'Bagikan, lalu Tambah ke Layar Utama' : 'Pasang aplikasi ini';
+    hideTopBtn();
+    banner.classList.remove('is-in', 'is-out');
+    banner.hidden = false;
+    void banner.offsetWidth;
+    banner.classList.add('is-in');
+    clearTimer();
+    timer = setTimeout(startExit, ANIM_MS + VISIBLE_MS);
+  }
+
+  function tryShowBanner(){
+    if(delayDone && !bannerShown && canInstall()){ showBanner(); }
+    else{ refreshTopBtn(); }
+  }
+
+  function onInstallClick(){
+    if(deferredPrompt !== null){
+      var promptEvent = deferredPrompt;
+      deferredPrompt = null;
+      hideBannerNow();
+      hideTopBtn();
+      try{
+        var p = promptEvent.prompt();
+        if(p && typeof p.catch === 'function'){ p.catch(function(){}); }
+        if(promptEvent.userChoice && typeof promptEvent.userChoice.catch === 'function'){
+          promptEvent.userChoice.catch(function(){});
+        }
+      }catch(e){}
       return;
     }
-    updateRequested = true;
-    updateBtn.disabled = true;
-    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-  });
-
-  updateClose.addEventListener('click', () => {
-    updateBar.hidden = true;
-  });
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!updateRequested) return;
-      updateRequested = false;
-      window.location.reload();
-    });
-
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('service-worker.js')
-        .then((reg) => {
-          console.log('[PWA] Service worker terdaftar:', reg.scope);
-          if (reg.waiting && navigator.serviceWorker.controller) {
-            showUpdate(reg.waiting);
-          }
-          if (reg.installing) {
-            watchInstalling(reg.installing);
-          }
-          reg.addEventListener('updatefound', () => {
-            if (reg.installing) watchInstalling(reg.installing);
-          });
-        })
-        .catch((err) => console.error('[PWA] Gagal mendaftarkan service worker:', err));
-    });
+    if(iosSafari && canInstall()){ showBanner(); }
   }
+
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault();
+    deferredPrompt = e;
+    tryShowBanner();
+  });
+
+  window.addEventListener('appinstalled', function(){
+    installed = true;
+    deferredPrompt = null;
+    hideBannerNow();
+    hideTopBtn();
+  });
+
+  try{
+    var mq = window.matchMedia('(display-mode: standalone)');
+    if(mq && typeof mq.addEventListener === 'function'){
+      mq.addEventListener('change', function(){
+        if(isStandalone()){ hideBannerNow(); hideTopBtn(); }
+      });
+    }
+  }catch(e){}
+
+  bannerBtn.addEventListener('click', onInstallClick);
+  topBtn.addEventListener('click', onInstallClick);
+
+  onReady(function(){
+    setTimeout(function(){
+      delayDone = true;
+      tryShowBanner();
+    }, BANNER_DELAY_MS);
+  });
+})();
 </script>
 
 </body>
