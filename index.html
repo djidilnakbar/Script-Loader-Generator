@@ -9,51 +9,46 @@
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <script>
   (() => {
-    "use strict";
     let deferredInstallPrompt = null;
-    let pageLoaded = document.readyState === "complete";
+    let pageLoaded = false;
     let delayElapsed = false;
     let appInstalled = false;
-    let noticeApi = null;
-    let shownThisLoad = false;
-    const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-    const iosSafari = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-
-    function attemptShow() {
-      if (!pageLoaded || !delayElapsed || appInstalled || standalone() || shownThisLoad || !noticeApi) return;
-      if (deferredInstallPrompt) {
-        shownThisLoad = true;
-        noticeApi.show("install");
-      } else if (iosSafari()) {
-        shownThisLoad = true;
-        noticeApi.show("ios");
-      }
-    }
-
+    let notificationApi = null;
+    const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isSafari = () => isIOS();
     window.addEventListener("beforeinstallprompt", (event) => {
       event.preventDefault();
       deferredInstallPrompt = event;
-      attemptShow();
+      tryShowInstallNotice();
     });
     window.addEventListener("appinstalled", () => {
       appInstalled = true;
       deferredInstallPrompt = null;
-      if (noticeApi) noticeApi.dismiss("installed");
+      if (notificationApi) notificationApi.dismiss("installed");
     });
+    function tryShowInstallNotice() {
+      if (!pageLoaded || !delayElapsed || appInstalled || isStandalone() || !notificationApi) return;
+      if (deferredInstallPrompt) {
+        notificationApi.show("install");
+      } else if (isSafari()) {
+        notificationApi.show("ios");
+      }
+    }
     window.addEventListener("load", () => {
       pageLoaded = true;
       window.setTimeout(() => {
         delayElapsed = true;
-        attemptShow();
+        tryShowInstallNotice();
       }, 1000);
     }, { once: true });
-    if (pageLoaded) {
-      window.setTimeout(() => { delayElapsed = true; attemptShow(); }, 1000);
-    }
-    window.__pwaInstallNoticeReady = (api) => { noticeApi = api; attemptShow(); };
+    window.__pwaInstallNoticeReady = (api) => {
+      notificationApi = api;
+      tryShowInstallNotice();
+    };
     window.__getDeferredInstallPrompt = () => deferredInstallPrompt;
     window.__clearDeferredInstallPrompt = () => { deferredInstallPrompt = null; };
-    window.__isPwaAlreadyInstalled = () => appInstalled || standalone();
+    window.__isPwaAlreadyInstalled = () => appInstalled || isStandalone();
   })();
 </script>
 
@@ -364,102 +359,29 @@
 
 
   /* PWA install notice */
-  #pwa-install-notice{
-    position:fixed;
-    top:calc(env(safe-area-inset-top, 0px) + 8px);
-    left:50%;
-    width:calc(100vw - 24px);
-    max-width:440px;
-    height:52px;
-    padding:0 10px 0 12px;
-    display:flex;
-    align-items:center;
-    gap:10px;
-    border:1px solid var(--line);
-    border-radius:16px;
-    background:var(--surface);
-    color:var(--text);
-    box-shadow:0 6px 20px rgba(0,0,0,.16);
-    z-index:900;
-    opacity:0;
-    visibility:hidden;
-    pointer-events:none;
-    touch-action:none;
-    user-select:none;
-    -webkit-user-select:none;
-    transform:translate(-50%, -120%) scale(.98);
-    transform-origin:top center;
-    transition:transform 480ms cubic-bezier(.22,1,.36,1), opacity 480ms cubic-bezier(.22,1,.36,1), visibility 0s linear 480ms;
-    overflow:hidden;
-    will-change:transform,opacity;
-  }
-  @supports (background:color-mix(in srgb, white, black)){
-    #pwa-install-notice{background:color-mix(in srgb,var(--surface) 92%,var(--accent) 8%);}
-  }
-  #pwa-install-notice.is-visible{
-    transform:translate(-50%,0) scale(1);
-    opacity:1;
-    visibility:visible;
-    pointer-events:auto;
-    transition:transform 480ms cubic-bezier(.22,1,.36,1), opacity 480ms cubic-bezier(.22,1,.36,1), visibility 0s;
-  }
-  #pwa-install-notice.is-dragging{transition:none;}
-  #pwa-install-notice.is-dismissing{
-    opacity:0;
-    pointer-events:none;
-    transition:transform 300ms cubic-bezier(.4,0,1,1), opacity 300ms cubic-bezier(.4,0,1,1);
-  }
-  #pwa-install-notice[hidden]{display:none!important;}
-  #pwa-install-notice .pwa-notice-icon{
-    width:32px;height:32px;flex:0 0 32px;
-    display:grid;place-items:center;
-    border-radius:10px;
-    color:var(--accent);
-    background:var(--accent-dim);
-  }
+  #pwa-install-notice{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;width:calc(100vw - 24px);max-width:440px;height:52px;padding:0 10px 0 12px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:16px;background:var(--surface-2);color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.16);z-index:900;opacity:0;visibility:hidden;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;transform:translate(-50%,-120%) scale(.98);overflow:hidden}
+  @supports(background:color-mix(in srgb,white,black)){#pwa-install-notice{background:color-mix(in srgb,var(--surface) 92%,var(--accent) 8%)}}
+  #pwa-install-notice[hidden]{display:none!important}
+  #pwa-install-notice .pwa-notice-icon{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;border-radius:10px;color:var(--accent);background:var(--accent-dim)}
   #pwa-install-notice .pwa-notice-icon svg{width:18px;height:18px;display:block}
-  #pwa-install-notice .pwa-notice-text{
-    flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    font-family:var(--sans);font-size:14px;font-weight:600;line-height:1.2;
-  }
-  #pwa-install-notice .pwa-install-action{
-    position:relative;flex:0 0 auto;height:34px;min-width:64px;padding:0 14px;
-    border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);
-    font:600 13px var(--sans);cursor:pointer;
-    transition:transform 100ms ease,filter 120ms ease;
-  }
-  #pwa-install-notice .pwa-install-action::after{
-    content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%);
-  }
+  #pwa-install-notice .pwa-notice-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--sans);font-size:14px;font-weight:600;line-height:1.2}
+  #pwa-install-notice .pwa-install-action{position:relative;flex:0 0 auto;height:34px;min-width:64px;padding:0 14px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);font:600 13px var(--sans);cursor:pointer;transition:transform 100ms ease}
+  #pwa-install-notice .pwa-install-action::after{content:"";position:absolute;inset:-5px -2px;min-width:44px;min-height:44px}
   #pwa-install-notice .pwa-install-action:active{transform:scale(.97)}
   #pwa-install-notice .pwa-install-action:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-  #pwa-install-notice .pwa-notice-progress{
-    position:absolute;left:0;bottom:0;width:100%;height:2px;background:var(--accent);
-    transform:scaleX(1);transform-origin:left center;
-  }
-  #pwa-install-notice.is-timing .pwa-notice-progress{animation:pwa-notice-countdown 2000ms linear forwards}
-  @keyframes pwa-notice-countdown{to{transform:scaleX(0)}}
-  @media(prefers-reduced-motion:reduce){
-    #pwa-install-notice,#pwa-install-notice.is-visible,#pwa-install-notice.is-dismissing{transition:opacity 120ms linear,visibility 0s;transform:translate(-50%,0) scale(1)}
-    #pwa-install-notice.is-dragging{transition:none}
-  }
-  @media(max-width:360px){
-    #pwa-install-notice{gap:8px}
-    #pwa-install-notice .pwa-notice-text{font-size:13px}
-    #pwa-install-notice .pwa-install-action{min-width:60px;padding:0 12px}
-  }
-
+  #pwa-install-notice .pwa-notice-progress-track{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line)}
+  #pwa-install-notice .pwa-notice-progress{position:absolute;inset:0;background:var(--accent);transform:scaleX(1);transform-origin:right center}
+  @media(prefers-reduced-motion:reduce){#pwa-install-notice{will-change:opacity}}
+  @media(max-width:360px){#pwa-install-notice{gap:8px}#pwa-install-notice .pwa-notice-text{font-size:13px}#pwa-install-notice .pwa-install-action{min-width:60px;padding:0 12px}}
 </style>
 </head>
 <body>
 
-<div id="pwa-install-notice" role="status" aria-live="polite" aria-atomic="true" hidden>
-  <span class="pwa-notice-icon" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M5 19h14"></path></svg>
-  </span>
+<div id="pwa-install-notice" role="status" aria-live="polite" aria-atomic="true" hidden inert>
+  <span class="pwa-notice-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M5 19h14"></path></svg></span>
   <span class="pwa-notice-text" id="pwa-notice-text">Pasang aplikasi ini</span>
   <button class="pwa-install-action" id="pwa-install-action" type="button">Install</button>
-  <span class="pwa-notice-progress" aria-hidden="true"></span>
+  <span class="pwa-notice-progress-track" aria-hidden="true"><span class="pwa-notice-progress" id="pwa-notice-progress"></span></span>
 </div>
 
 
@@ -685,186 +607,206 @@
   const notice = document.getElementById("pwa-install-notice");
   const noticeText = document.getElementById("pwa-notice-text");
   const installButton = document.getElementById("pwa-install-action");
-  const progress = notice.querySelector(".pwa-notice-progress");
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let state = "hidden";
-  let autoTimer = 0;
-  let exitTimer = 0;
-  let pointerState = null;
-  let dragFrame = 0;
-  let dragX = 0;
-  let dragY = 0;
-  let currentExit = "up";
-  let installMode = false;
+  const progressFill = document.getElementById("pwa-notice-progress");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  let shown = false, closing = false, closed = false, countdownStarted = false;
+  let timerId = 0, progressAnimation = null, entryAnimation = null, exitAnimation = null;
+  let pointer = null, suppressClick = false, mode = "install";
+  const listeners = new AbortController();
+  const enterMs = reduceMotion.matches ? 1 : 480;
+  const exitMs = reduceMotion.matches ? 1 : 300;
+  const enterEase = "cubic-bezier(0.22,1,0.36,1)";
+  const exitEase = "cubic-bezier(0.4,0,1,1)";
 
-  function clearTimers() {
-    window.clearTimeout(autoTimer);
-    window.clearTimeout(exitTimer);
-    autoTimer = 0;
-    exitTimer = 0;
-  }
-
-  function setTransform(x, y, scale) {
-    notice.style.transform = `translate(calc(-50% + ${x}px), ${y}px) scale(${scale})`;
+  function stopCountdown() {
+    clearTimeout(timerId);
+    timerId = 0;
+    if (progressAnimation) {
+      try { progressAnimation.cancel(); } catch (_) {}
+      progressAnimation = null;
+    }
+    progressFill.style.transition = "none";
   }
 
   function finishDismiss() {
     notice.hidden = true;
     notice.inert = true;
-    notice.setAttribute("aria-hidden", "true");
-    notice.classList.remove("is-visible", "is-dragging", "is-dismissing", "is-timing");
+    listeners.abort();
+    notice.style.visibility = "hidden";
+    notice.style.pointerEvents = "none";
     notice.style.transform = "";
     notice.style.opacity = "";
-    notice.style.willChange = "";
-    pointerState = null;
-    state = "hidden";
+    notice.style.transition = "";
+    shown = false;
+    closing = false;
+    pointer = null;
   }
 
-  function dismiss(direction = "up") {
-    if (state === "hidden" || state === "dismissing") return;
-    state = "dismissing";
-    clearTimers();
-    if (dragFrame) cancelAnimationFrame(dragFrame);
-    dragFrame = 0;
-    pointerState = null;
-    notice.classList.remove("is-timing", "is-dragging", "is-visible");
-    notice.classList.add("is-dismissing");
-    notice.style.willChange = "transform,opacity";
-    const vectors = {
-      up: [0, -Math.max(80, notice.offsetHeight + 24)],
-      down: [0, Math.max(window.innerHeight, notice.offsetHeight + 24)],
-      left: [-Math.max(window.innerWidth, notice.offsetWidth + 24), 0],
-      right: [Math.max(window.innerWidth, notice.offsetWidth + 24), 0],
-      installed: [0, -16],
-      install: [0, -16],
-      timeout: [0, -16]
-    };
-    const vector = vectors[direction] || vectors.up;
-    currentExit = direction;
-    if (reducedMotion.matches) {
-      notice.style.transform = "translate(-50%,0) scale(1)";
-    } else {
-      setTransform(vector[0], vector[1], .98);
+  function dismiss(direction) {
+    if (closed || closing || !shown) return;
+    closed = true;
+    closing = true;
+    stopCountdown();
+    if (entryAnimation) { try { entryAnimation.cancel(); } catch (_) {} }
+    const travel = {
+      up: [0, -Math.max(innerHeight, 120)],
+      down: [0, Math.max(innerHeight, 120)],
+      left: [-Math.max(innerWidth, 120), 0],
+      right: [Math.max(innerWidth, 120), 0],
+      installed: [0, -18], install: [0, -18], timeout: [0, -18]
+    }[direction] || [0, -18];
+    const computed = getComputedStyle(notice);
+    const fromTransform = computed.transform === "none" ? "translate(-50%,0) scale(1)" : computed.transform;
+    try {
+      exitAnimation = notice.animate(
+        reduceMotion.matches
+          ? [{opacity:1},{opacity:0}]
+          : [{transform:fromTransform,opacity:computed.opacity},
+             {transform:`translate(calc(-50% + ${travel[0]}px),${travel[1]}px) scale(.98)`,opacity:0}],
+        {duration:exitMs,easing:exitEase,fill:"forwards"}
+      );
+      exitAnimation.finished.then(finishDismiss).catch(finishDismiss);
+    } catch (_) {
+      notice.style.opacity = "0";
+      setTimeout(finishDismiss, exitMs);
     }
-    exitTimer = window.setTimeout(finishDismiss, reducedMotion.matches ? 130 : 320);
   }
 
-  function beginAutoDismiss() {
-    if (state !== "entering") return;
-    state = "visible";
-    notice.classList.add("is-timing");
-    autoTimer = window.setTimeout(() => dismiss("timeout"), 2000);
+  function startCountdown() {
+    if (countdownStarted || !shown || closing || !progressFill) return;
+    countdownStarted = true;
+    progressFill.style.transition = "none";
+    progressFill.style.transform = "scaleX(1)";
+    requestAnimationFrame(() => {
+      if (!shown || closing) return;
+      try {
+        if (typeof progressFill.animate !== "function") throw new Error("Web Animations API unavailable");
+        progressAnimation = progressFill.animate(
+          [{transform:"scaleX(1)"},{transform:"scaleX(0)"}],
+          {duration:2000,easing:"linear",fill:"forwards"}
+        );
+      } catch (error) {
+        progressFill.style.transform = "scaleX(1)";
+        requestAnimationFrame(() => {
+          progressFill.style.transition = "transform 2000ms linear";
+          progressFill.style.transform = "scaleX(0)";
+        });
+      }
+      timerId = setTimeout(() => dismiss("timeout"), 2000);
+    });
   }
 
-  function show(mode) {
-    if (state !== "hidden" || window.__isPwaAlreadyInstalled()) return;
-    if (mode === "install" && !window.__getDeferredInstallPrompt()) return;
-    installMode = mode === "install";
-    state = "entering";
+  function show(showMode) {
+    if (shown || closing || closed || window.__isPwaAlreadyInstalled()) return;
+    if (showMode === "install" && !window.__getDeferredInstallPrompt()) return;
+    mode = showMode;
+    shown = true;
+    countdownStarted = false;
     notice.hidden = false;
     notice.inert = false;
-    notice.removeAttribute("aria-hidden");
-    installButton.hidden = !installMode;
-    noticeText.textContent = installMode ? "Pasang aplikasi ini" : "Bagikan, lalu Tambah ke Layar Utama";
-    notice.setAttribute("aria-label", installMode ? "Pasang aplikasi ini" : "Petunjuk memasang aplikasi: Bagikan, lalu Tambah ke Layar Utama");
-    notice.style.transition = "none";
-    notice.style.transform = "translate(-50%, -120%) scale(.98)";
-    notice.style.opacity = "0";
-    notice.style.willChange = "transform,opacity";
-    notice.classList.remove("is-dismissing", "is-timing", "is-dragging", "is-visible");
-    progress.style.animation = "none";
-    void notice.offsetWidth;
-    requestAnimationFrame(() => {
-      if (state !== "entering") return;
-      notice.style.transition = "";
-      notice.classList.add("is-visible");
-      notice.style.transform = "";
-      notice.style.opacity = "";
-      window.setTimeout(beginAutoDismiss, reducedMotion.matches ? 130 : 500);
-    });
+    notice.style.visibility = "visible";
+    notice.style.pointerEvents = "auto";
+    installButton.hidden = mode !== "install";
+    noticeText.textContent = mode === "ios" ? "Bagikan, lalu Tambah ke Layar Utama" : "Pasang aplikasi ini";
+    notice.setAttribute("aria-label", noticeText.textContent);
+    progressFill.style.transition = "none";
+    progressFill.style.transform = "scaleX(1)";
+    const frames = reduceMotion.matches
+      ? [{transform:"translate(-50%,-120%) scale(.98)",opacity:0},{transform:"translate(-50%,0) scale(1)",opacity:1}]
+      : [{transform:"translate(-50%,-120%) scale(.98)",opacity:0},
+         {transform:"translate(-50%,0) scale(1)",opacity:1}];
+    try {
+      entryAnimation = notice.animate(frames,{duration:enterMs,easing:enterEase,fill:"forwards"});
+      entryAnimation.finished.then(() => {
+        if (!shown || closing) return;
+        notice.style.transform = "translate(-50%,0) scale(1)";
+        notice.style.opacity = "1";
+        startCountdown();
+      }).catch(() => {});
+    } catch (_) {
+      notice.style.transform = "translate(-50%,0) scale(1)";
+      notice.style.opacity = "1";
+      requestAnimationFrame(startCountdown);
+    }
   }
 
-  installButton.addEventListener("click", async (event) => {
+  installButton.addEventListener("click", async event => {
     event.stopPropagation();
-    if (state !== "visible" || !installMode) return;
+    if (mode !== "install" || closing || closed) return;
     const installEvent = window.__getDeferredInstallPrompt();
-    window.__clearDeferredInstallPrompt();
-    dismiss("install");
-    if (!installEvent) return;
+    if (!installEvent) { dismiss("install"); return; }
     try {
       const promptPromise = installEvent.prompt();
+      window.__clearDeferredInstallPrompt();
+      const choicePromise = installEvent.userChoice;
       await promptPromise;
-      await installEvent.userChoice;
-    } catch (error) {
-      /* Prompt ditutup; tidak ada notifikasi pengganti pada pemuatan ini. */
+      await choicePromise;
+    } catch (_) {
+      window.__clearDeferredInstallPrompt();
     }
-  });
+    dismiss("install");
+  }, {signal:listeners.signal});
 
-  notice.addEventListener("pointerdown", (event) => {
-    if (event.target.closest("button") || state !== "visible") return;
-    pointerState = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, width: notice.offsetWidth, height: notice.offsetHeight, moved: false };
-    try { notice.setPointerCapture(event.pointerId); } catch (error) { /* Pointer capture opsional. */ }
-  });
+  notice.addEventListener("pointerdown", event => {
+    if (event.target.closest("button") || closing || closed || !event.isPrimary) return;
+    pointer = {id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,moved:false};
+    try { notice.setPointerCapture(event.pointerId); } catch (_) {}
+  }, {signal:listeners.signal});
 
-  notice.addEventListener("pointermove", (event) => {
-    if (!pointerState || pointerState.id !== event.pointerId || state !== "visible") return;
-    pointerState.dx = event.clientX - pointerState.x;
-    pointerState.dy = event.clientY - pointerState.y;
-    const distance = Math.hypot(pointerState.dx, pointerState.dy);
-    pointerState.moved = pointerState.moved || distance > 4;
-    dragX = pointerState.dx;
-    dragY = pointerState.dy;
-    if (dragFrame) return;
-    dragFrame = requestAnimationFrame(() => {
-      dragFrame = 0;
-      if (!pointerState || state !== "visible") return;
-      notice.classList.add("is-dragging");
-      notice.style.willChange = "transform,opacity";
-      setTransform(dragX, dragY, 1);
-      notice.style.opacity = String(Math.max(.35, 1 - Math.hypot(dragX, dragY) / 240));
-    });
-  });
+  notice.addEventListener("pointermove", event => {
+    if (!pointer || pointer.id !== event.pointerId || closing) return;
+    pointer.dx = event.clientX-pointer.x;
+    pointer.dy = event.clientY-pointer.y;
+    const distance = Math.hypot(pointer.dx,pointer.dy);
+    pointer.moved = pointer.moved || distance > 4;
+    notice.style.transition = "none";
+    notice.style.transform = `translate(calc(-50% + ${pointer.dx}px),${pointer.dy}px) scale(1)`;
+    notice.style.opacity = String(Math.max(.35,1-distance/260));
+  }, {signal:listeners.signal});
 
-  function resetDrag() {
-    if (dragFrame) cancelAnimationFrame(dragFrame);
-    dragFrame = 0;
-    pointerState = null;
-    notice.classList.remove("is-dragging");
-    notice.style.transition = "transform 360ms cubic-bezier(.22,1,.36,1), opacity 260ms ease";
-    notice.style.transform = "";
-    notice.style.opacity = "";
-    window.setTimeout(() => {
-      if (state === "visible") {
-        notice.style.transition = "";
-        notice.style.willChange = "";
-      }
-    }, 380);
-  }
-
-  notice.addEventListener("pointerup", (event) => {
-    if (!pointerState || pointerState.id !== event.pointerId) return;
-    const gesture = pointerState;
-    const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy);
-    const distance = horizontal ? Math.abs(gesture.dx) : Math.abs(gesture.dy);
-    const dimension = horizontal ? gesture.width : gesture.height;
-    const threshold = Math.min(60, dimension * .25);
-    if (gesture.moved && distance >= threshold) {
-      dismiss(horizontal ? (gesture.dx < 0 ? "left" : "right") : (gesture.dy < 0 ? "up" : "down"));
+  notice.addEventListener("pointerup", event => {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    const state = pointer;
+    pointer = null;
+    const horizontal = Math.abs(state.dx)>Math.abs(state.dy);
+    const distance = horizontal?Math.abs(state.dx):Math.abs(state.dy);
+    const size = horizontal?notice.offsetWidth:notice.offsetHeight;
+    if (distance >= Math.min(60,size*.25)) {
+      suppressClick = state.moved;
+      dismiss(horizontal?(state.dx<0?"left":"right"):(state.dy<0?"up":"down"));
     } else {
-      resetDrag();
+      notice.style.transition = reduceMotion.matches?"opacity 100ms ease":`transform 360ms ${enterEase},opacity 260ms ease`;
+      notice.style.transform = "translate(-50%,0) scale(1)";
+      notice.style.opacity = "1";
+      setTimeout(()=>{notice.style.transition="";},380);
     }
-  });
-  notice.addEventListener("pointercancel", resetDrag);
-  notice.addEventListener("lostpointercapture", resetDrag);
+  }, {signal:listeners.signal});
 
-  window.__pwaInstallNoticeReady({ show, dismiss });
+  function cancelPointer(event) {
+    if (!pointer || pointer.id !== event.pointerId) return;
+    pointer = null;
+    notice.style.transition = reduceMotion.matches?"opacity 100ms ease":`transform 360ms ${enterEase},opacity 260ms ease`;
+    notice.style.transform = "translate(-50%,0) scale(1)";
+    notice.style.opacity = "1";
+    setTimeout(()=>{notice.style.transition="";},380);
+  }
+  notice.addEventListener("pointercancel",cancelPointer,{signal:listeners.signal});
+  notice.addEventListener("lostpointercapture",cancelPointer,{signal:listeners.signal});
+  notice.addEventListener("click",event=>{
+    if (!suppressClick) return;
+    suppressClick=false;
+    event.preventDefault();
+    event.stopPropagation();
+  },{capture:true,signal:listeners.signal});
+
+  window.__pwaInstallNoticeReady({show,dismiss});
 })();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./service-worker.js", { scope: "./" })
-      .catch((error) => { console.error("Service worker registration failed:", error); });
-  }, { once: true });
+    navigator.serviceWorker.register("./service-worker.js", {scope:"./"})
+      .catch(error => console.error("Pendaftaran service worker gagal:",error));
+  }, {once:true});
 }
 </script>
 

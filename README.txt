@@ -1,29 +1,36 @@
-ScriptLoaderGenerator - PWA Install
+ScriptLoaderGenerator — PWA
 
-Isi folder:
-- index.html                 Website utama, notifikasi install, dan pendaftaran service worker
-- manifest.json              Metadata instalasi PWA
-- service-worker.js           Cache dasar dan fallback offline
-- offline.html                Halaman cadangan saat koneksi tidak tersedia
-- icons/favicon-32.png        Favicon website
-- icons/icon-192.png          Ikon PWA 192x192
-- icons/icon-512.png          Ikon PWA 512x512
-- icons/icon-512-maskable.png Ikon PWA maskable 512x512
+Struktur:
+- index.html: aplikasi utama, metadata PWA, notifikasi install, pendaftaran service worker
+- manifest.json: nama, warna, scope, mode standalone, ikon
+- service-worker.js: precache aset lokal dan fallback navigasi offline
+- offline.html: halaman cadangan saat jaringan tidak tersedia
+- icons/favicon-32.png
+- icons/icon-192.png
+- icons/icon-512.png
+- icons/icon-512-maskable.png
 
-Pemasangan:
-1. Ekstrak ZIP dengan struktur folder tetap.
-2. Upload seluruh isi folder ke direktori website yang sama.
-3. Gunakan HTTPS atau localhost.
-4. Buka website menggunakan Chrome. Notifikasi install muncul jika Chrome mengirim beforeinstallprompt dan aplikasi belum terpasang. Safari/iOS menampilkan petunjuk manual.
+Instalasi:
+1. Ekstrak folder proyek dengan struktur tetap.
+2. Unggah seluruh isi Script-Loader-Generator-main ke root situs atau subfolder yang menjadi lokasi aplikasi.
+3. Sajikan situs melalui HTTPS. Untuk pengembangan lokal, gunakan localhost.
+4. Buka situs di Chrome.
+
+Notifikasi:
+- Chrome/Chromium hanya menampilkan notifikasi install ketika browser mengirim beforeinstallprompt dan aplikasi belum terpasang. Situs tidak dapat memaksa browser mengirim event tersebut pada setiap kunjungan.
+- Safari menampilkan petunjuk manual dalam kartu yang sama. Safari tidak menyediakan beforeinstallprompt.
+- Notifikasi masuk setelah halaman selesai dimuat dan jeda satu detik, lalu hitung mundur dua detik dimulai setelah animasi masuk selesai.
+- Tidak ada tombol Install permanen di halaman dan tidak ada antarmuka pembaruan aplikasi.
 
 Pemeriksaan Chrome DevTools:
-1. Application > Manifest: periksa nama, warna, start URL, scope, dan ikon.
-2. Application > Service Workers: periksa status activated dan scope.
-3. Application > Cache Storage: periksa cache scriptloadergenerator-static-v2.
-4. Network > Offline, lalu muat ulang untuk memeriksa halaman offline.
-5. Uji notifikasi: biarkan hingga tertutup otomatis setelah masa tampil 2000ms; ulangi swipe ke atas, bawah, kiri, dan kanan.
+1. Application > Manifest: pastikan metadata dan ikon terdeteksi.
+2. Application > Service Workers: pastikan service-worker.js aktif dengan scope sesuai lokasi aplikasi.
+3. Application > Cache Storage: pastikan aset lokal yang diprecache tersedia.
+4. Network > Offline, lalu muat ulang setelah service worker aktif untuk menguji halaman offline.
+5. Untuk menguji kartu install, gunakan profil/perangkat Chrome yang memenuhi syarat instalasi dan belum memasang aplikasi. Event beforeinstallprompt ditentukan Chrome sehingga tidak selalu tersedia pada setiap pemuatan.
+6. Uji kartu tanpa disentuh, lalu ulangi dengan swipe ke atas, bawah, kiri, dan kanan.
 
 Catatan:
-- Situs tidak dapat memaksa Chrome mengirim beforeinstallprompt.
-- Safari/iOS tidak menyediakan beforeinstallprompt; petunjuk manual ditampilkan dalam kartu notifikasi yang sama.
-- Tidak ada fitur deteksi pembaruan atau tombol pembaruan.
+- Service worker memerlukan HTTPS atau localhost.
+- Cache lama dengan awalan scriptloadergenerator-static- dibersihkan saat aktivasi.
+- Tidak ada deteksi atau antarmuka pembaruan khusus di dalam aplikasi.
