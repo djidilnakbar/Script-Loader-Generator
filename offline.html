@@ -3,71 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Sedang offline - Script Loader Generator</title>
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#e8a548">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<meta name="theme-color" content="#100e16">
+<title>Offline | ScriptLoaderGenerator</title>
 <style>
-  :root{
-    --bg:#100e16; --surface:#1c1826; --line:#2c2637; --text:#ece8f5; --muted:#8d84a3;
-    --accent:#e8a548; --accent-dim:rgba(232,165,72,0.14); --accent-ink:#1a1508;
-    --mono:ui-monospace, "JetBrains Mono", Consolas, monospace;
-    --sans:"Inter","Segoe UI",Roboto,sans-serif;
-  }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{height:100%; margin:0;}
-  body{
-    background:var(--bg); color:var(--text); font-family:var(--sans);
-    display:flex; align-items:center; justify-content:center;
-    padding:max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
-  }
-  .card{
-    width:100%; max-width:380px; text-align:center;
-    background:var(--surface); border:1px solid var(--line); border-radius:16px;
-    padding:28px 22px;
-  }
-  .ico{
-    width:56px; height:56px; margin:0 auto 16px; border-radius:16px;
-    background:var(--accent-dim); display:flex; align-items:center; justify-content:center;
-  }
-  .ico svg{ width:28px; height:28px; }
-  h1{ margin:0 0 8px; font-family:var(--mono); font-size:17px; font-weight:700; }
-  p{ margin:0 0 20px; font-size:13px; line-height:1.6; color:var(--muted); }
-  button{
-    position:relative; display:inline-flex; align-items:center; justify-content:center; gap:8px;
-    background:var(--accent); color:var(--accent-ink); border:none; border-radius:11px;
-    font-family:var(--sans); font-size:13.5px; font-weight:700; padding:12px 20px; cursor:pointer;
-    transition:transform .1s ease;
-  }
-  button::after{ content:""; position:absolute; inset:-4px 0; }
-  button:active{ transform:scale(0.97); }
-  button:focus-visible{ outline:2px solid var(--text); outline-offset:2px; }
-  button svg{ width:15px; height:15px; flex-shrink:0; }
+:root{color-scheme:dark;--bg:#100e16;--surface:#1c1826;--line:#2c2637;--text:#ece8f5;--muted:#8d84a3;--accent:#e8a548}
+*{box-sizing:border-box}
+html,body{min-height:100%;margin:0}
+body{display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--text);font-family:Inter,"Segoe UI",Roboto,sans-serif}
+main{width:min(100%,420px);padding:28px;border:1px solid var(--line);border-radius:18px;background:var(--surface);text-align:center}
+svg{width:44px;height:44px;color:var(--accent)}
+h1{margin:18px 0 8px;font-size:21px}
+p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}
 </style>
 </head>
 <body>
-  <main class="card">
-    <div class="ico" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#e8a548" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="1" y1="1" x2="23" y2="23"></line>
-        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
-        <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
-        <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
-        <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
-        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-        <line x1="12" y1="20" x2="12.01" y2="20"></line>
-      </svg>
-    </div>
-    <h1>Sedang offline</h1>
-    <p>Halaman ini belum tersimpan di perangkat dan koneksi internet sedang tidak tersedia. Periksa koneksi, lalu coba lagi.</p>
-    <button type="button" id="retry">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-      Coba lagi
-    </button>
-  </main>
-  <script>
-    document.getElementById('retry').addEventListener('click', function(){ window.location.reload(); });
-  </script>
+<main>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="m8 11 3 2-3 2m5 0h3"/></svg>
+<h1>Anda sedang offline</h1>
+<p>Halaman ini belum tersedia di cache. Periksa koneksi internet, lalu buka kembali ScriptLoaderGenerator.</p>
+</main>
 </body>
 </html>
