@@ -1,28 +1,26 @@
 {
-  "name": "Script-Loader-Generator",
-  "short_name": "Script Loader",
-  "description": "Kelola dan tampilkan script loadstring dengan rapi.",
-  "lang": "id",
-  "start_url": "./index.html",
+  "name": "ScriptLoaderGenerator",
+  "short_name": "ScriptLoader",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#100e16",
   "theme_color": "#e8a548",
   "icons": [
     {
-      "src": "icons/icon-192.png",
+      "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icons/icon-512.png",
+      "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icons/icon-maskable-512.png",
+      "src": "./icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
