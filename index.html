@@ -6,14 +6,14 @@
 <title>Script Loader Generator</title>
 
 <!-- PWA -->
-<link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#4FC3F7">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#F97316">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="test">
+<meta name="apple-mobile-web-app-title" content="Script Loader">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -74,6 +74,7 @@
     z-index:1;
     display:flex;
     align-items:flex-start;
+    flex-wrap:wrap;
     gap:12px;
   }
   .top .mark{
@@ -309,25 +310,103 @@
   }
 
   /* tombol install PWA */
+  .top .top-text{ flex:1 1 180px; min-width:0; }
   #installBtn{
     display:none;
     align-items:center;
+    justify-content:center;
     gap:7px;
     margin-left:auto;
     flex-shrink:0;
-    background:#4FC3F7;
-    color:#06222e;
+    min-height:44px;
+    background:#F97316;
+    color:#1a1508;
     border:none;
     font-family:var(--sans);
     font-weight:700;
-    font-size:12px;
-    padding:9px 13px;
+    font-size:12.5px;
+    padding:0 16px;
     border-radius:9px;
     cursor:pointer;
   }
   #installBtn.show{ display:inline-flex; }
   #installBtn svg{ width:14px; height:14px; }
   #installBtn:active{ transform:scale(0.97); }
+  #installBtn:focus-visible,
+  .pwa-btn:focus-visible,
+  .pwa-close:focus-visible{ outline:2px solid #F97316; outline-offset:2px; }
+  @media (max-width:480px){
+    #installBtn.show{ flex:1 1 100%; margin-left:0; }
+  }
+
+  /* petunjuk iPhone dan pemberitahuan versi baru */
+  .pwa-note{
+    position:relative;
+    z-index:1;
+    flex-shrink:0;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin:14px 20px 0;
+    padding:4px 4px 4px 14px;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:11px;
+    color:var(--muted);
+    font-size:12px;
+    line-height:1.55;
+  }
+  .pwa-note[hidden]{ display:none; }
+  .pwa-note > svg{ width:14px; height:14px; flex-shrink:0; color:var(--muted-2); }
+  .pwa-note p{ margin:0; flex:1; min-width:0; padding:8px 0; }
+  .pwa-close{
+    width:44px;
+    height:44px;
+    flex-shrink:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:transparent;
+    border:none;
+    color:var(--muted);
+    border-radius:9px;
+    cursor:pointer;
+  }
+  .pwa-close svg{ width:16px; height:16px; }
+  .update-bar{
+    position:fixed;
+    left:max(16px, env(safe-area-inset-left, 0px));
+    right:max(16px, env(safe-area-inset-right, 0px));
+    bottom:calc(env(safe-area-inset-bottom, 0px) + 16px);
+    z-index:20;
+    max-width:440px;
+    margin:0 auto;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding:6px 6px 6px 16px;
+    background:var(--surface-2);
+    border:1px solid #F97316;
+    border-radius:12px;
+    box-shadow:0 10px 28px rgba(0,0,0,0.45);
+    font-size:13px;
+    font-weight:600;
+  }
+  .update-bar[hidden]{ display:none; }
+  .update-bar span{ flex:1; min-width:0; }
+  .pwa-btn{
+    min-height:44px;
+    padding:0 16px;
+    background:#F97316;
+    color:#1a1508;
+    border:none;
+    border-radius:9px;
+    font-family:var(--sans);
+    font-weight:700;
+    font-size:13px;
+    cursor:pointer;
+  }
+  .pwa-btn:disabled{ opacity:0.6; cursor:default; }
 
   #clipboardHelper{
     position:fixed;
@@ -346,13 +425,21 @@
       <line x1="12" y1="19" x2="20" y2="19"></line>
     </svg>
   </div>
-  <div>
+  <div class="top-text">
     <h1>Script Loader Generator</h1>
     <p>Kelola dan tampilkan script loadstring kamu dengan rapi.</p>
   </div>
   <button id="installBtn" type="button" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
     Install Aplikasi
+  </button>
+</div>
+
+<div class="pwa-note" id="iosHint" role="note" hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+  <p>Untuk memasang di iPhone atau iPad: ketuk tombol Bagikan di Safari, lalu pilih Tambah ke Layar Utama.</p>
+  <button class="pwa-close" id="iosHintClose" type="button" aria-label="Tutup petunjuk">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
   </button>
 </div>
 
@@ -452,6 +539,14 @@
       </div>
     </div>
   </div>
+</div>
+
+<div class="update-bar" id="updateBar" role="status" hidden>
+  <span>Versi baru tersedia.</span>
+  <button class="pwa-btn" id="updateBtn" type="button">Perbarui</button>
+  <button class="pwa-close" id="updateClose" type="button" aria-label="Tutup pemberitahuan">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+  </button>
 </div>
 
 <textarea id="clipboardHelper" readonly></textarea>
@@ -556,47 +651,137 @@
   // init
   renderCode(DEFAULT_URL);
 
-  /* ===== PWA: service worker + tombol install ===== */
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/service-worker.js', { scope: '/' })
-        .then((reg) => console.log('[PWA] Service worker terdaftar:', reg.scope))
-        .catch((err) => console.error('[PWA] Gagal mendaftarkan service worker:', err));
-    });
+  /* ===== PWA: service worker, tombol install, dan pembaruan ===== */
+  const installBtn    = document.getElementById('installBtn');
+  const iosHint       = document.getElementById('iosHint');
+  const iosHintClose  = document.getElementById('iosHintClose');
+  const updateBar     = document.getElementById('updateBar');
+  const updateBtn     = document.getElementById('updateBtn');
+  const updateClose   = document.getElementById('updateClose');
+  let deferredPrompt  = null;
+  let waitingWorker   = null;
+  let updateRequested = false;
+
+  function isStandalone(){
+    return window.matchMedia('(display-mode: standalone)').matches ||
+           window.navigator.standalone === true;
   }
 
-  const installBtn = document.getElementById('installBtn');
-  let deferredPrompt = null;
+  function isIos(){
+    const ua = navigator.userAgent || '';
+    return /iphone|ipad|ipod/i.test(ua) ||
+           (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  }
 
   function showInstall(show){
     installBtn.hidden = !show;
     installBtn.classList.toggle('show', show);
   }
 
+  function iosHintDismissed(){
+    try{ return localStorage.getItem('pwa-ios-hint') === '1'; }
+    catch(e){ return false; }
+  }
+
+  function dismissIosHint(){
+    iosHint.hidden = true;
+    try{ localStorage.setItem('pwa-ios-hint', '1'); }
+    catch(e){ /* penyimpanan tidak tersedia */ }
+  }
+
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();          // cegah mini-infobar bawaan
+    if (isStandalone()) return;
     deferredPrompt = e;
     showInstall(true);
   });
 
   installBtn.addEventListener('click', async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    console.log('[PWA] Pilihan pengguna:', outcome);
+    const promptEvent = deferredPrompt;
     deferredPrompt = null;       // prompt hanya bisa dipakai sekali
     showInstall(false);
+    if (!promptEvent) return;
+    try{
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      console.log('[PWA] Pilihan pengguna:', choice.outcome);
+    }catch(err){
+      console.error('[PWA] Gagal menampilkan dialog install:', err);
+    }
   });
 
   window.addEventListener('appinstalled', () => {
     console.log('[PWA] Aplikasi terpasang');
     deferredPrompt = null;
     showInstall(false);
+    iosHint.hidden = true;
   });
 
   // sembunyikan tombol jika sudah berjalan sebagai aplikasi
-  if (window.matchMedia('(display-mode: standalone)').matches) {
+  if (isStandalone()) {
     showInstall(false);
+  }
+  window.matchMedia('(display-mode: standalone)').addEventListener('change', (e) => {
+    if (e.matches) showInstall(false);
+  });
+
+  // petunjuk manual untuk iPhone dan iPad (tidak ada beforeinstallprompt)
+  if (isIos() && !isStandalone() && !iosHintDismissed()) {
+    iosHint.hidden = false;
+  }
+  iosHintClose.addEventListener('click', dismissIosHint);
+
+  // pemberitahuan versi baru
+  function showUpdate(worker){
+    waitingWorker = worker;
+    updateBar.hidden = false;
+  }
+
+  function watchInstalling(worker){
+    worker.addEventListener('statechange', () => {
+      if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+        showUpdate(worker);
+      }
+    });
+  }
+
+  updateBtn.addEventListener('click', () => {
+    if (!waitingWorker) {
+      window.location.reload();
+      return;
+    }
+    updateRequested = true;
+    updateBtn.disabled = true;
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+  });
+
+  updateClose.addEventListener('click', () => {
+    updateBar.hidden = true;
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!updateRequested) return;
+      updateRequested = false;
+      window.location.reload();
+    });
+
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('service-worker.js')
+        .then((reg) => {
+          console.log('[PWA] Service worker terdaftar:', reg.scope);
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            showUpdate(reg.waiting);
+          }
+          if (reg.installing) {
+            watchInstalling(reg.installing);
+          }
+          reg.addEventListener('updatefound', () => {
+            if (reg.installing) watchInstalling(reg.installing);
+          });
+        })
+        .catch((err) => console.error('[PWA] Gagal mendaftarkan service worker:', err));
+    });
   }
 </script>
 
