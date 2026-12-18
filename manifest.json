@@ -1,6 +1,8 @@
 {
+  "id": "./",
   "name": "ScriptLoaderGenerator",
   "short_name": "ScriptLoader",
+  "description": "Generator script loader dengan tampilan sederhana dan praktis.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -20,7 +22,7 @@
       "purpose": "any"
     },
     {
-      "src": "./icons/icon-maskable-512.png",
+      "src": "./icons/icon-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
