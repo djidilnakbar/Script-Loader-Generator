@@ -359,7 +359,7 @@
 
 
   /* PWA install notice */
-  #pwa-install-notice{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;width:calc(100vw - 24px);max-width:440px;height:52px;padding:0 10px 0 12px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:16px;background:var(--surface-2);color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.16);z-index:900;opacity:0;visibility:hidden;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;transform:translate(-50%,-120%) scale(.98);overflow:hidden}
+  #pwa-install-notice{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;width:calc(100vw - 24px);max-width:440px;height:52px;padding:0 10px 0 12px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:16px;background:#221d2e;background:var(--surface-2);color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.16);z-index:900;opacity:0;visibility:hidden;pointer-events:none;touch-action:none;user-select:none;-webkit-user-select:none;transform:translate(-50%,-120%) scale(.98);overflow:hidden}
   @supports(background:color-mix(in srgb,white,black)){#pwa-install-notice{background:color-mix(in srgb,var(--surface) 92%,var(--accent) 8%)}}
   #pwa-install-notice[hidden]{display:none!important}
   #pwa-install-notice .pwa-notice-icon{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;border-radius:10px;color:var(--accent);background:var(--accent-dim)}
@@ -370,7 +370,7 @@
   #pwa-install-notice .pwa-install-action:active{transform:scale(.97)}
   #pwa-install-notice .pwa-install-action:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   #pwa-install-notice .pwa-notice-progress-track{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line)}
-  #pwa-install-notice .pwa-notice-progress{position:absolute;inset:0;background:var(--accent);transform:scaleX(1);transform-origin:right center}
+  #pwa-install-notice .pwa-notice-progress{position:absolute;inset:0;background:var(--accent);transform:scaleX(1);transform-origin:left center}
   @media(prefers-reduced-motion:reduce){#pwa-install-notice{will-change:opacity}}
   @media(max-width:360px){#pwa-install-notice{gap:8px}#pwa-install-notice .pwa-notice-text{font-size:13px}#pwa-install-notice .pwa-install-action{min-width:60px;padding:0 12px}}
 </style>
@@ -712,7 +712,7 @@
     progressFill.style.transition = "none";
     progressFill.style.transform = "scaleX(1)";
     const frames = reduceMotion.matches
-      ? [{transform:"translate(-50%,-120%) scale(.98)",opacity:0},{transform:"translate(-50%,0) scale(1)",opacity:1}]
+      ? [{transform:"translate(-50%,0) scale(1)",opacity:0},{transform:"translate(-50%,0) scale(1)",opacity:1}]
       : [{transform:"translate(-50%,-120%) scale(.98)",opacity:0},
          {transform:"translate(-50%,0) scale(1)",opacity:1}];
     try {
