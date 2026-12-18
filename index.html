@@ -9,46 +9,51 @@
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <script>
   (() => {
+    "use strict";
     let deferredInstallPrompt = null;
-    let pageLoaded = false;
+    let pageLoaded = document.readyState === "complete";
     let delayElapsed = false;
     let appInstalled = false;
-    let notificationApi = null;
-    const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-    const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const isSafari = () => isIOS();
+    let noticeApi = null;
+    let shownThisLoad = false;
+    const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    const iosSafari = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+    function attemptShow() {
+      if (!pageLoaded || !delayElapsed || appInstalled || standalone() || shownThisLoad || !noticeApi) return;
+      if (deferredInstallPrompt) {
+        shownThisLoad = true;
+        noticeApi.show("install");
+      } else if (iosSafari()) {
+        shownThisLoad = true;
+        noticeApi.show("ios");
+      }
+    }
+
     window.addEventListener("beforeinstallprompt", (event) => {
       event.preventDefault();
       deferredInstallPrompt = event;
-      tryShowInstallNotice();
+      attemptShow();
     });
     window.addEventListener("appinstalled", () => {
       appInstalled = true;
       deferredInstallPrompt = null;
-      if (notificationApi) notificationApi.dismiss("installed");
+      if (noticeApi) noticeApi.dismiss("installed");
     });
-    function tryShowInstallNotice() {
-      if (!pageLoaded || !delayElapsed || appInstalled || isStandalone() || !notificationApi) return;
-      if (deferredInstallPrompt) {
-        notificationApi.show("install");
-      } else if (isSafari()) {
-        notificationApi.show("ios");
-      }
-    }
     window.addEventListener("load", () => {
       pageLoaded = true;
       window.setTimeout(() => {
         delayElapsed = true;
-        tryShowInstallNotice();
+        attemptShow();
       }, 1000);
     }, { once: true });
-    window.__pwaInstallNoticeReady = (api) => {
-      notificationApi = api;
-      tryShowInstallNotice();
-    };
+    if (pageLoaded) {
+      window.setTimeout(() => { delayElapsed = true; attemptShow(); }, 1000);
+    }
+    window.__pwaInstallNoticeReady = (api) => { noticeApi = api; attemptShow(); };
     window.__getDeferredInstallPrompt = () => deferredInstallPrompt;
     window.__clearDeferredInstallPrompt = () => { deferredInstallPrompt = null; };
-    window.__isPwaAlreadyInstalled = () => appInstalled || isStandalone();
+    window.__isPwaAlreadyInstalled = () => appInstalled || standalone();
   })();
 </script>
 
@@ -363,7 +368,6 @@
     position:fixed;
     top:calc(env(safe-area-inset-top, 0px) + 8px);
     left:50%;
-    transform:translate(-50%, -12px);
     width:calc(100vw - 24px);
     max-width:440px;
     height:52px;
@@ -373,7 +377,7 @@
     gap:10px;
     border:1px solid var(--line);
     border-radius:16px;
-    background:var(--surface-2);
+    background:var(--surface);
     color:var(--text);
     box-shadow:0 6px 20px rgba(0,0,0,.16);
     z-index:900;
@@ -383,24 +387,27 @@
     touch-action:none;
     user-select:none;
     -webkit-user-select:none;
-    transition:transform 200ms ease, opacity 200ms ease, visibility 0s linear 200ms;
+    transform:translate(-50%, -120%) scale(.98);
+    transform-origin:top center;
+    transition:transform 480ms cubic-bezier(.22,1,.36,1), opacity 480ms cubic-bezier(.22,1,.36,1), visibility 0s linear 480ms;
     overflow:hidden;
+    will-change:transform,opacity;
   }
   @supports (background:color-mix(in srgb, white, black)){
     #pwa-install-notice{background:color-mix(in srgb,var(--surface) 92%,var(--accent) 8%);}
   }
   #pwa-install-notice.is-visible{
-    transform:translate(-50%, 0);
+    transform:translate(-50%,0) scale(1);
     opacity:1;
     visibility:visible;
     pointer-events:auto;
-    transition:transform 200ms ease, opacity 200ms ease, visibility 0s;
+    transition:transform 480ms cubic-bezier(.22,1,.36,1), opacity 480ms cubic-bezier(.22,1,.36,1), visibility 0s;
   }
   #pwa-install-notice.is-dragging{transition:none;}
   #pwa-install-notice.is-dismissing{
     opacity:0;
     pointer-events:none;
-    transition:transform 200ms ease, opacity 200ms ease;
+    transition:transform 300ms cubic-bezier(.4,0,1,1), opacity 300ms cubic-bezier(.4,0,1,1);
   }
   #pwa-install-notice[hidden]{display:none!important;}
   #pwa-install-notice .pwa-notice-icon{
@@ -422,7 +429,7 @@
     transition:transform 100ms ease,filter 120ms ease;
   }
   #pwa-install-notice .pwa-install-action::after{
-    content:"";position:absolute;inset:-5px -2px;min-width:44px;min-height:44px;
+    content:"";position:absolute;left:50%;top:50%;width:44px;height:44px;transform:translate(-50%,-50%);
   }
   #pwa-install-notice .pwa-install-action:active{transform:scale(.97)}
   #pwa-install-notice .pwa-install-action:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -433,7 +440,7 @@
   #pwa-install-notice.is-timing .pwa-notice-progress{animation:pwa-notice-countdown 2000ms linear forwards}
   @keyframes pwa-notice-countdown{to{transform:scaleX(0)}}
   @media(prefers-reduced-motion:reduce){
-    #pwa-install-notice,#pwa-install-notice.is-visible,#pwa-install-notice.is-dismissing{transform:translate(-50%,0);transition:opacity 200ms ease,visibility 0s}
+    #pwa-install-notice,#pwa-install-notice.is-visible,#pwa-install-notice.is-dismissing{transition:opacity 120ms linear,visibility 0s;transform:translate(-50%,0) scale(1)}
     #pwa-install-notice.is-dragging{transition:none}
   }
   @media(max-width:360px){
@@ -678,166 +685,185 @@
   const notice = document.getElementById("pwa-install-notice");
   const noticeText = document.getElementById("pwa-notice-text");
   const installButton = document.getElementById("pwa-install-action");
+  const progress = notice.querySelector(".pwa-notice-progress");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let visible = false;
-  let dismissing = false;
-  let dismissed = false;
+  let state = "hidden";
   let autoTimer = 0;
-  let entranceTimer = 0;
   let exitTimer = 0;
   let pointerState = null;
-  let suppressNextClick = false;
-  const pointerListeners = new AbortController();
+  let dragFrame = 0;
+  let dragX = 0;
+  let dragY = 0;
+  let currentExit = "up";
+  let installMode = false;
 
   function clearTimers() {
     window.clearTimeout(autoTimer);
-    window.clearTimeout(entranceTimer);
     window.clearTimeout(exitTimer);
-    autoTimer = entranceTimer = exitTimer = 0;
+    autoTimer = 0;
+    exitTimer = 0;
+  }
+
+  function setTransform(x, y, scale) {
+    notice.style.transform = `translate(calc(-50% + ${x}px), ${y}px) scale(${scale})`;
   }
 
   function finishDismiss() {
     notice.hidden = true;
     notice.inert = true;
-    pointerListeners.abort();
+    notice.setAttribute("aria-hidden", "true");
     notice.classList.remove("is-visible", "is-dragging", "is-dismissing", "is-timing");
     notice.style.transform = "";
     notice.style.opacity = "";
-    visible = false;
-    dismissing = false;
+    notice.style.willChange = "";
+    pointerState = null;
+    state = "hidden";
   }
 
-  function dismiss(direction) {
-    if (dismissed || dismissing) return;
-    dismissed = true;
-    dismissing = true;
+  function dismiss(direction = "up") {
+    if (state === "hidden" || state === "dismissing") return;
+    state = "dismissing";
     clearTimers();
+    if (dragFrame) cancelAnimationFrame(dragFrame);
+    dragFrame = 0;
+    pointerState = null;
     notice.classList.remove("is-timing", "is-dragging", "is-visible");
     notice.classList.add("is-dismissing");
+    notice.style.willChange = "transform,opacity";
     const vectors = {
-      up: "translate(-50%, calc(-100% - 24px))",
-      down: "translate(-50%, calc(100vh + 24px))",
-      left: "translate(calc(-50% - 110vw), 0)",
-      right: "translate(calc(-50% + 110vw), 0)",
-      installed: "translate(-50%, -16px)",
-      install: "translate(-50%, -16px)",
-      timeout: "translate(-50%, -16px)"
+      up: [0, -Math.max(80, notice.offsetHeight + 24)],
+      down: [0, Math.max(window.innerHeight, notice.offsetHeight + 24)],
+      left: [-Math.max(window.innerWidth, notice.offsetWidth + 24), 0],
+      right: [Math.max(window.innerWidth, notice.offsetWidth + 24), 0],
+      installed: [0, -16],
+      install: [0, -16],
+      timeout: [0, -16]
     };
+    const vector = vectors[direction] || vectors.up;
+    currentExit = direction;
     if (reducedMotion.matches) {
-      notice.style.transform = "translate(-50%, 0)";
+      notice.style.transform = "translate(-50%,0) scale(1)";
     } else {
-      notice.style.transform = vectors[direction] || vectors.timeout;
+      setTransform(vector[0], vector[1], .98);
     }
-    exitTimer = window.setTimeout(finishDismiss, 220);
+    exitTimer = window.setTimeout(finishDismiss, reducedMotion.matches ? 130 : 320);
+  }
+
+  function beginAutoDismiss() {
+    if (state !== "entering") return;
+    state = "visible";
+    notice.classList.add("is-timing");
+    autoTimer = window.setTimeout(() => dismiss("timeout"), 2000);
   }
 
   function show(mode) {
-    if (visible || dismissing || dismissed || window.__isPwaAlreadyInstalled()) return;
+    if (state !== "hidden" || window.__isPwaAlreadyInstalled()) return;
     if (mode === "install" && !window.__getDeferredInstallPrompt()) return;
-    visible = true;
+    installMode = mode === "install";
+    state = "entering";
     notice.hidden = false;
     notice.inert = false;
-    installButton.hidden = mode !== "install";
-    noticeText.textContent = mode === "ios" ? "Bagikan, lalu Tambah ke Layar Utama" : "Pasang aplikasi ini";
-    notice.setAttribute("aria-label", mode === "ios" ? "Petunjuk memasang aplikasi: Bagikan, lalu Tambah ke Layar Utama" : "Pasang aplikasi ini");
-    notice.style.transform = "";
-    notice.style.opacity = "";
-    notice.classList.remove("is-dismissing", "is-timing", "is-visible");
+    notice.removeAttribute("aria-hidden");
+    installButton.hidden = !installMode;
+    noticeText.textContent = installMode ? "Pasang aplikasi ini" : "Bagikan, lalu Tambah ke Layar Utama";
+    notice.setAttribute("aria-label", installMode ? "Pasang aplikasi ini" : "Petunjuk memasang aplikasi: Bagikan, lalu Tambah ke Layar Utama");
+    notice.style.transition = "none";
+    notice.style.transform = "translate(-50%, -120%) scale(.98)";
+    notice.style.opacity = "0";
+    notice.style.willChange = "transform,opacity";
+    notice.classList.remove("is-dismissing", "is-timing", "is-dragging", "is-visible");
+    progress.style.animation = "none";
     void notice.offsetWidth;
-    notice.classList.add("is-visible");
-    entranceTimer = window.setTimeout(() => {
-      if (!visible || dismissing) return;
-      notice.classList.add("is-timing");
-      autoTimer = window.setTimeout(() => dismiss("timeout"), 2000);
-    }, reducedMotion.matches ? 200 : 200);
+    requestAnimationFrame(() => {
+      if (state !== "entering") return;
+      notice.style.transition = "";
+      notice.classList.add("is-visible");
+      notice.style.transform = "";
+      notice.style.opacity = "";
+      window.setTimeout(beginAutoDismiss, reducedMotion.matches ? 130 : 500);
+    });
   }
 
   installButton.addEventListener("click", async (event) => {
     event.stopPropagation();
+    if (state !== "visible" || !installMode) return;
     const installEvent = window.__getDeferredInstallPrompt();
-    if (!installEvent || dismissed || dismissing) {
-      dismiss("install");
-      return;
-    }
-    let promptResult;
-    try {
-      promptResult = installEvent.prompt();
-    } catch (error) {
-      window.__clearDeferredInstallPrompt();
-      dismiss("install");
-      return;
-    }
     window.__clearDeferredInstallPrompt();
+    dismiss("install");
+    if (!installEvent) return;
     try {
-      await promptResult;
+      const promptPromise = installEvent.prompt();
+      await promptPromise;
       await installEvent.userChoice;
     } catch (error) {
-      /* Penolakan atau kegagalan prompt tidak memunculkan notifikasi pengganti. */
+      /* Prompt ditutup; tidak ada notifikasi pengganti pada pemuatan ini. */
     }
-    dismiss("install");
   });
 
   notice.addEventListener("pointerdown", (event) => {
-    if (event.target.closest("button") || dismissing || dismissed) return;
-    pointerState = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, moved: false };
-    try { notice.setPointerCapture(event.pointerId); } catch (error) {}
-  }, { signal: pointerListeners.signal });
+    if (event.target.closest("button") || state !== "visible") return;
+    pointerState = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0, width: notice.offsetWidth, height: notice.offsetHeight, moved: false };
+    try { notice.setPointerCapture(event.pointerId); } catch (error) { /* Pointer capture opsional. */ }
+  });
+
   notice.addEventListener("pointermove", (event) => {
-    if (!pointerState || pointerState.id !== event.pointerId || dismissing) return;
+    if (!pointerState || pointerState.id !== event.pointerId || state !== "visible") return;
     pointerState.dx = event.clientX - pointerState.x;
     pointerState.dy = event.clientY - pointerState.y;
     const distance = Math.hypot(pointerState.dx, pointerState.dy);
     pointerState.moved = pointerState.moved || distance > 4;
-    const opacity = Math.max(0.35, 1 - distance / 220);
-    notice.classList.add("is-dragging");
-    notice.style.transform = `translate(calc(-50% + ${pointerState.dx}px), ${pointerState.dy}px)`;
-    notice.style.opacity = String(opacity);
-  }, { signal: pointerListeners.signal });
-  notice.addEventListener("pointerup", (event) => {
-    if (!pointerState || pointerState.id !== event.pointerId) return;
-    const state = pointerState;
-    pointerState = null;
-    const horizontal = Math.abs(state.dx) > Math.abs(state.dy);
-    const distance = horizontal ? Math.abs(state.dx) : Math.abs(state.dy);
-    const dimension = horizontal ? notice.offsetWidth : notice.offsetHeight;
-    const threshold = Math.min(60, dimension * 0.25);
-    if (distance >= threshold) {
-      suppressNextClick = state.moved;
-      dismiss(horizontal ? (state.dx < 0 ? "left" : "right") : (state.dy < 0 ? "up" : "down"));
-    } else {
-      notice.classList.remove("is-dragging");
-      notice.style.transform = "";
-      notice.style.opacity = "";
-    }
-  }, { signal: pointerListeners.signal });
-  function cancelPointer(event) {
-    if (!pointerState || pointerState.id !== event.pointerId) return;
+    dragX = pointerState.dx;
+    dragY = pointerState.dy;
+    if (dragFrame) return;
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      if (!pointerState || state !== "visible") return;
+      notice.classList.add("is-dragging");
+      notice.style.willChange = "transform,opacity";
+      setTransform(dragX, dragY, 1);
+      notice.style.opacity = String(Math.max(.35, 1 - Math.hypot(dragX, dragY) / 240));
+    });
+  });
+
+  function resetDrag() {
+    if (dragFrame) cancelAnimationFrame(dragFrame);
+    dragFrame = 0;
     pointerState = null;
     notice.classList.remove("is-dragging");
+    notice.style.transition = "transform 360ms cubic-bezier(.22,1,.36,1), opacity 260ms ease";
     notice.style.transform = "";
     notice.style.opacity = "";
+    window.setTimeout(() => {
+      if (state === "visible") {
+        notice.style.transition = "";
+        notice.style.willChange = "";
+      }
+    }, 380);
   }
-  notice.addEventListener("pointercancel", cancelPointer, { signal: pointerListeners.signal });
-  notice.addEventListener("lostpointercapture", cancelPointer, { signal: pointerListeners.signal });
-  notice.addEventListener("click", (event) => {
-    if (suppressNextClick) {
-      suppressNextClick = false;
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  }, { capture: true, signal: pointerListeners.signal });
 
-  window.__pwaInstallNoticeReady({
-    show,
-    dismiss,
-    isVisible: () => visible && !dismissed
+  notice.addEventListener("pointerup", (event) => {
+    if (!pointerState || pointerState.id !== event.pointerId) return;
+    const gesture = pointerState;
+    const horizontal = Math.abs(gesture.dx) > Math.abs(gesture.dy);
+    const distance = horizontal ? Math.abs(gesture.dx) : Math.abs(gesture.dy);
+    const dimension = horizontal ? gesture.width : gesture.height;
+    const threshold = Math.min(60, dimension * .25);
+    if (gesture.moved && distance >= threshold) {
+      dismiss(horizontal ? (gesture.dx < 0 ? "left" : "right") : (gesture.dy < 0 ? "up" : "down"));
+    } else {
+      resetDrag();
+    }
   });
+  notice.addEventListener("pointercancel", resetDrag);
+  notice.addEventListener("lostpointercapture", resetDrag);
+
+  window.__pwaInstallNoticeReady({ show, dismiss });
 })();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./service-worker.js", { scope: "./" })
-      .catch(() => { /* Service worker tidak tersedia pada origin atau konfigurasi ini. */ });
+      .catch((error) => { console.error("Service worker registration failed:", error); });
   }, { once: true });
 }
 </script>
