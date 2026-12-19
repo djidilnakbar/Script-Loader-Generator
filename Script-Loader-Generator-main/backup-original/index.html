@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ScriptLoaderGenerator</title>
+<meta name="theme-color" content="#e8a548">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<script>
+(() => {
+  "use strict";
+
+  let deferredPrompt = null;
+  let noticeController = null;
+  let loadDelayElapsed = false;
+  let appInstalled = false;
+
+  const isStandalone = () =>
+    window.matchMedia("(display-mode: standalone)").matches ||
+    navigator.standalone === true;
+
+  const isIOS = () =>
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    if (appInstalled || isStandalone()) return;
+    deferredPrompt = event;
+    if (loadDelayElapsed && noticeController) noticeController.showInstall();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    appInstalled = true;
+    deferredPrompt = null;
+    if (noticeController) noticeController.close("installed", true);
+  });
+
+  window.addEventListener("load", () => {
+    window.setTimeout(() => {
+      loadDelayElapsed = true;
+      if (!noticeController || appInstalled || isStandalone()) return;
+      if (deferredPrompt) noticeController.showInstall();
+      else if (isIOS()) noticeController.showIOS();
+    }, 1000);
+  }, { once: true });
+
+  window.__scriptLoaderPWA = {
+    getPrompt: () => deferredPrompt,
+    clearPrompt: () => { deferredPrompt = null; },
+    isInstalled: () => appInstalled || isStandalone(),
+    setNoticeController: (controller) => {
+      noticeController = controller;
+      if (!loadDelayElapsed || appInstalled || isStandalone()) return;
+      if (deferredPrompt) controller.showInstall();
+      else if (isIOS()) controller.showIOS();
+    }
+  };
+})();
+</script>
+
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #100e16;
+    --bg-2: #17141f;
+    --surface: #1c1826;
+    --surface-2: #221d2e;
+    --line: #2c2637;
+    --text: #ece8f5;
+    --muted: #8d84a3;
+    --muted-2: #635a78;
+    --accent: #e8a548;
+    --accent-dim: rgba(232,165,72,0.14);
+    --accent-ink: #1a1508;
+    --good: #6ec39a;
+    --good-soft: rgba(110,195,154,0.12);
+    --bad: #e0725f;
+    --bad-soft: rgba(224,114,95,0.12);
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    --sans: "Inter", "Segoe UI", Roboto, sans-serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%; margin:0;}
+  body{
+    background:
+      radial-gradient(ellipse 700px 400px at 12% -10%, rgba(232,165,72,0.08), transparent 60%),
+      radial-gradient(ellipse 600px 500px at 100% 100%, rgba(120,100,200,0.06), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    display:flex;
+    flex-direction:column;
+    min-height:100vh;
+    min-height:100dvh;
+    padding-top:env(safe-area-inset-top,0px);
+    padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+
+  /* subtle grid texture */
+  body::before{
+    content:"";
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+    background-size:28px 28px;
+    pointer-events:none;
+    z-index:0;
+  }
+
+  .top{
+    padding:22px 20px 0;
+    flex-shrink:0;
+    position:relative;
+    z-index:1;
+    display:flex;
+    align-items:flex-start;
+    flex-wrap:wrap;
+    gap:12px;
+  }
+  .top .mark{
+    flex-shrink:0;
+    width:34px; height:34px;
+    border-radius:9px;
+    background:var(--surface);
+    border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .top .mark svg{ width:18px; height:18px; }
+  .top h1{
+    margin:0 0 3px;
+    font-family:var(--mono);
+    font-size:16px;
+    font-weight:700;
+    letter-spacing:0.2px;
+  }
+  .top p{
+    margin:0;
+    font-size:12.5px;
+    color:var(--muted);
+    line-height:1.5;
+  }
+
+  /* tabs */
+  .tabs{
+    display:flex;
+    margin:20px 20px 0;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:11px;
+    padding:4px;
+    gap:4px;
+    flex-shrink:0;
+    position:relative;
+    z-index:1;
+  }
+  .tab-btn{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+    background:transparent;
+    border:none;
+    color:var(--muted);
+    font-family:var(--sans);
+    font-size:13px;
+    font-weight:600;
+    padding:10px 0;
+    border-radius:8px;
+    cursor:pointer;
+    transition:color .15s ease, background .15s ease;
+  }
+  .tab-btn svg{ width:15px; height:15px; opacity:0.85; flex-shrink:0; }
+  .tab-btn.active{
+    color:var(--accent-ink);
+    background:var(--accent);
+  }
+  .tab-btn.active svg{ opacity:1; }
+
+  .panels{
+    flex:1;
+    min-height:0;
+    position:relative;
+    margin-top:16px;
+    z-index:1;
+  }
+  .panel{
+    position:absolute;
+    inset:0;
+    display:none;
+    flex-direction:column;
+    padding:4px 20px 24px;
+    overflow-y:auto;
+  }
+  .panel.active{ display:flex; }
+
+  label{
+    display:flex;
+    align-items:center;
+    gap:7px;
+    font-family:var(--mono);
+    font-size:11.5px;
+    font-weight:600;
+    color:var(--muted);
+    margin-bottom:10px;
+  }
+  label svg{ width:13px; height:13px; opacity:0.75; }
+
+  .field-wrap{ position:relative; }
+  textarea#urlInput{
+    width:100%;
+    min-height:112px;
+    background:var(--surface);
+    border:1px solid var(--line);
+    color:var(--text);
+    font-family:var(--mono);
+    font-size:13px;
+    padding:15px 16px;
+    border-radius:11px;
+    outline:none;
+    resize:vertical;
+    white-space:pre-wrap;
+    word-break:break-all;
+    overflow-wrap:anywhere;
+    line-height:1.6;
+    transition:border-color .15s ease;
+  }
+  textarea#urlInput:focus{ border-color:var(--accent); }
+
+  .hint{
+    display:flex;
+    gap:8px;
+    font-size:12px;
+    color:var(--muted);
+    margin-top:12px;
+    line-height:1.55;
+  }
+  .hint svg{ width:14px; height:14px; flex-shrink:0; margin-top:1px; color:var(--muted-2); }
+
+  .code-box{
+    margin-top:16px;
+    background:var(--bg-2);
+    border:1px solid var(--line);
+    border-radius:11px;
+    padding:0;
+    font-family:var(--mono);
+    font-size:12.6px;
+    color:#cdc6df;
+    line-height:1.7;
+    overflow:hidden;
+  }
+  .code-box .code-bar{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    padding:9px 14px;
+    border-bottom:1px solid var(--line);
+    background:var(--surface);
+  }
+  .code-box .code-bar span.dot{ width:7px; height:7px; border-radius:50%; background:var(--line); }
+  .code-box .code-bar .label{
+    margin-left:6px;
+    font-size:10.5px;
+    color:var(--muted-2);
+    letter-spacing:0.3px;
+  }
+  .code-box .code-body{
+    padding:16px;
+    white-space:pre-wrap;
+    word-break:break-all;
+  }
+  .code-box .kw{ color:#c99cff; }
+  .code-box .fn{ color:var(--accent); }
+  .code-box .str{ color:var(--good); }
+
+  .row{ display:flex; gap:10px; margin-top:16px; }
+  button.action{
+    flex:1;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    background:var(--accent);
+    color:var(--accent-ink);
+    border:none;
+    font-family:var(--sans);
+    font-weight:700;
+    font-size:13.5px;
+    padding:14px 14px;
+    border-radius:11px;
+    cursor:pointer;
+    transition:filter .15s ease, transform .1s ease;
+  }
+  button.action svg{ width:15px; height:15px; }
+  button.action:hover{ filter:brightness(1.08); }
+  button.action:active{ transform:scale(0.97); }
+  button.action.secondary{
+    background:var(--surface);
+    color:var(--text);
+    border:1px solid var(--line);
+  }
+
+  .status{
+    display:flex;
+    align-items:center;
+    gap:7px;
+    margin-top:12px;
+    font-size:12px;
+    min-height:16px;
+    font-weight:600;
+  }
+  .status svg{ width:14px; height:14px; flex-shrink:0; display:none; }
+  .status.ok{ color:var(--good); }
+  .status.ok svg.icon-ok{ display:block; }
+  .status.err{ color:var(--bad); }
+  .status.err svg.icon-err{ display:block; }
+
+  .kv{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:13px 0;
+    border-bottom:1px solid var(--line);
+    font-size:12.5px;
+  }
+  .kv:last-child{ border-bottom:none; }
+  .kv span.k{ color:var(--muted); display:flex; align-items:center; gap:7px; }
+  .kv span.k svg{ width:13px; height:13px; opacity:0.7; }
+  .kv span.v{ font-family:var(--mono); color:var(--text); font-size:12px; }
+
+  .badge{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    font-size:11px;
+    font-weight:700;
+    padding:4px 10px;
+    border-radius:999px;
+    background:var(--good-soft);
+    color:var(--good);
+  }
+  .badge svg{ width:11px; height:11px; }
+
+  .kv-block{
+    margin-top:22px;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:11px;
+    padding:2px 16px;
+  }
+
+  .top .top-text{ flex:1 1 180px; min-width:0; }
+
+  #clipboardHelper{
+    position:fixed;
+    top:-1000px;
+    left:-1000px;
+    opacity:0;
+  }
+
+
+  /* PWA install notice */
+  #pwa-install-notice{
+    position:fixed;
+    top:calc(env(safe-area-inset-top, 0px) + 8px);
+    left:50%;
+    width:calc(100vw - 24px);
+    max-width:440px;
+    height:52px;
+    padding:0 10px 0 12px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    border:1px solid var(--line);
+    border-radius:16px;
+    background:var(--surface);
+    color:var(--text);
+    box-shadow:0 6px 20px rgba(0,0,0,.16);
+    z-index:900;
+    opacity:0;
+    visibility:hidden;
+    pointer-events:none;
+    touch-action:none;
+    user-select:none;
+    -webkit-user-select:none;
+    overflow:hidden;
+    transform:translate(-50%,-120%) scale(.98);
+    transform-origin:center top;
+    will-change:transform,opacity;
+  }
+  @supports (background:color-mix(in srgb, white, black)){
+    #pwa-install-notice{background:color-mix(in srgb,var(--surface) 92%,var(--accent) 8%)}
+  }
+  #pwa-install-notice[hidden]{display:none!important}
+  #pwa-install-notice.is-active{visibility:visible;pointer-events:auto}
+  #pwa-install-notice .pwa-notice-icon{
+    width:32px;height:32px;flex:0 0 32px;
+    display:grid;place-items:center;border-radius:10px;
+    color:var(--accent);background:var(--accent-dim)
+  }
+  #pwa-install-notice .pwa-notice-icon svg{width:18px;height:18px;display:block}
+  #pwa-install-notice .pwa-notice-text{
+    flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    font-family:var(--sans);font-size:14px;font-weight:600;line-height:1.2
+  }
+  #pwa-install-notice .pwa-install-action{
+    position:relative;flex:0 0 auto;height:34px;min-width:64px;padding:0 14px;
+    border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);
+    font:600 13px var(--sans);cursor:pointer;transition:transform 100ms ease,filter 120ms ease
+  }
+  #pwa-install-notice .pwa-install-action::after{
+    content:"";position:absolute;inset:-5px -2px;min-width:44px;min-height:44px
+  }
+  #pwa-install-notice .pwa-install-action:active{transform:scale(.97)}
+  #pwa-install-notice .pwa-install-action:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  #pwa-install-notice .pwa-notice-progress-track{
+    position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line);z-index:2
+  }
+  #pwa-install-notice .pwa-notice-progress-fill{
+    position:absolute;inset:0;background:var(--accent);
+    transform:scaleX(1);transform-origin:left center
+  }
+  @media(prefers-reduced-motion:reduce){
+    #pwa-install-notice .pwa-install-action{transition:none}
+  }
+  @media(max-width:360px){
+    #pwa-install-notice{gap:8px}
+    #pwa-install-notice .pwa-notice-text{font-size:13px}
+    #pwa-install-notice .pwa-install-action{min-width:60px;padding:0 12px}
+  }
+
+</style>
+</head>
+<body>
+
+<div id="pwa-install-notice" role="status" aria-live="polite" aria-atomic="true" aria-hidden="true" hidden>
+  <span class="pwa-notice-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M5 19h14"></path>
+    </svg>
+  </span>
+  <span class="pwa-notice-text" id="pwa-notice-text">Pasang aplikasi ini</span>
+  <button class="pwa-install-action" id="pwa-install-action" type="button" hidden>Install</button>
+  <span class="pwa-notice-progress-track" aria-hidden="true">
+    <span class="pwa-notice-progress-fill"></span>
+  </span>
+</div>
+
+
+<div class="top">
+  <div class="mark">
+    <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="4 17 10 11 4 5"></polyline>
+      <line x1="12" y1="19" x2="20" y2="19"></line>
+    </svg>
+  </div>
+  <div class="top-text">
+    <h1>Script Loader Generator</h1>
+    <p>Kelola dan tampilkan script loadstring kamu dengan rapi.</p>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="editor">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+    Editor
+  </button>
+  <button class="tab-btn" data-tab="output">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+    Output
+  </button>
+</div>
+
+<div class="panels">
+  <!-- TAB 1: EDITOR -->
+  <div class="panel active" id="tab-editor">
+    <label for="urlInput">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+      URL Script (.lua)
+    </label>
+    <div class="field-wrap">
+      <textarea id="urlInput" spellcheck="false" autocomplete="off" autocapitalize="off" rows="4"></textarea>
+    </div>
+    <div class="hint">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+      <span>Ganti nilai di atas dengan URL raw script lain kapan pun. Bagian ini satu-satunya yang bisa diedit — struktur loadstring lainnya tetap terkunci.</span>
+    </div>
+
+    <div class="row">
+      <button class="action" id="applyBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+        Terapkan &amp; Lihat Output
+      </button>
+      <button class="action secondary" id="resetBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+        Reset
+      </button>
+    </div>
+    <div class="status" id="editorStatus">
+      <svg class="icon-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+      <svg class="icon-err" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+      <span id="editorStatusText"></span>
+    </div>
+  </div>
+
+  <!-- TAB 2: OUTPUT -->
+  <div class="panel" id="tab-output">
+    <label>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+      Hasil Script
+    </label>
+    <div class="code-box">
+      <div class="code-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="label">script.lua</span>
+      </div>
+      <div class="code-body" id="codeBox"></div>
+    </div>
+
+    <div class="row">
+      <button class="action" id="copyBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+        Salin Script
+      </button>
+    </div>
+    <div class="status" id="copyStatus">
+      <svg class="icon-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+      <svg class="icon-err" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+      <span id="copyStatusText"></span>
+    </div>
+
+    <div class="kv-block">
+      <div class="kv">
+        <span class="k">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+          Format
+        </span>
+        <span class="v">loadstring(...)</span>
+      </div>
+      <div class="kv">
+        <span class="k">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+          Sumber
+        </span>
+        <span class="v" id="sourceHost">-</span>
+      </div>
+      <div class="kv">
+        <span class="k">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          Status
+        </span>
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          Siap digunakan
+        </span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<textarea id="clipboardHelper" readonly></textarea>
+
+<script>
+  const DEFAULT_URL = "";
+  const urlInput        = document.getElementById('urlInput');
+  const codeBox         = document.getElementById('codeBox');
+  const editorStatus    = document.getElementById('editorStatus');
+  const editorStatusText= document.getElementById('editorStatusText');
+  const copyStatus      = document.getElementById('copyStatus');
+  const copyStatusText  = document.getElementById('copyStatusText');
+  const sourceHost      = document.getElementById('sourceHost');
+  const tabBtns         = document.querySelectorAll('.tab-btn');
+  const panels          = document.querySelectorAll('.panel');
+  const clipHelper      = document.getElementById('clipboardHelper');
+
+  function escapeHtml(str){
+    return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
+  function buildScript(url){
+    return `loadstring(game:HttpGet("${url}"))()`;
+  }
+
+  function renderCode(url){
+    const safe = escapeHtml(url);
+    codeBox.innerHTML =
+      `<span class="fn">loadstring</span>(<span class="kw">game</span>:<span class="fn">HttpGet</span>(<span class="str">"${safe}"</span>))()`;
+    try{
+      sourceHost.textContent = new URL(url).hostname || "-";
+    }catch(e){
+      sourceHost.textContent = "URL tidak valid";
+    }
+  }
+
+  function switchTab(name){
+    tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    panels.forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  }
+
+  tabBtns.forEach(btn=>{
+    btn.addEventListener('click', ()=> switchTab(btn.dataset.tab));
+  });
+
+  document.getElementById('applyBtn').addEventListener('click', ()=>{
+    const val = urlInput.value.trim();
+    editorStatus.className = 'status';
+    if(!val){
+      editorStatus.classList.add('err');
+      editorStatusText.textContent = 'URL tidak boleh kosong.';
+      return;
+    }
+    renderCode(val);
+    editorStatus.classList.add('ok');
+    editorStatusText.textContent = 'Diterapkan. Membuka tab Output...';
+    switchTab('output');
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    urlInput.value = DEFAULT_URL;
+    editorStatus.className = 'status ok';
+    editorStatusText.textContent = 'URL dikembalikan ke default.';
+    renderCode(DEFAULT_URL);
+  });
+
+  async function copyText(text){
+    if(navigator.clipboard && window.isSecureContext){
+      try{
+        await navigator.clipboard.writeText(text);
+        return true;
+      }catch(e){ /* lanjut ke fallback */ }
+    }
+    try{
+      clipHelper.value = text;
+      clipHelper.style.top = '0px';
+      clipHelper.style.left = '0px';
+      clipHelper.focus();
+      clipHelper.select();
+      clipHelper.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      clipHelper.style.top = '-1000px';
+      clipHelper.style.left = '-1000px';
+      if(ok) return true;
+    }catch(e){ /* lanjut */ }
+    return false;
+  }
+
+  document.getElementById('copyBtn').addEventListener('click', async ()=>{
+    const script = buildScript(urlInput.value.trim() || DEFAULT_URL);
+    const success = await copyText(script);
+    copyStatus.className = 'status';
+    if(success){
+      copyStatus.classList.add('ok');
+      copyStatusText.textContent = 'Script berhasil disalin ke clipboard.';
+    }else{
+      copyStatus.classList.add('err');
+      copyStatusText.textContent = 'Gagal menyalin otomatis. Tekan lama pada kotak kode di atas lalu pilih "Salin".';
+    }
+  });
+
+  // init
+  renderCode(DEFAULT_URL);
+
+</script>
+
+
+<script>
+(() => {
+  "use strict";
+
+  const notice = document.getElementById("pwa-install-notice");
+  const noticeText = document.getElementById("pwa-notice-text");
+  const installButton = document.getElementById("pwa-install-action");
+  const progressFill = notice.querySelector(".pwa-notice-progress-fill");
+  const pwa = window.__scriptLoaderPWA;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const entranceDuration = 480;
+  const exitDuration = 300;
+
+  let state = "hidden";
+  let mode = "install";
+  let countdownStarted = false;
+  let deadline = 0;
+  let timerId = 0;
+  let progressAnimation = null;
+  let entranceAnimation = null;
+  let exitAnimation = null;
+  let pointerState = null;
+  let dragFrame = 0;
+  let exitReason = "";
+  const pointerController = new AbortController();
+
+  function resetMotionStyles() {
+    notice.style.transform = "";
+    notice.style.opacity = "";
+    notice.style.willChange = "";
+  }
+
+  function stopCountdown() {
+    if (timerId) window.clearTimeout(timerId);
+    timerId = 0;
+    if (progressAnimation) {
+      try { progressAnimation.cancel(); } catch (_) {}
+      progressAnimation = null;
+    }
+    if (entranceAnimation) {
+      try { entranceAnimation.cancel(); } catch (_) {}
+      entranceAnimation = null;
+    }
+  }
+
+  function hideImmediately() {
+    notice.hidden = true;
+    notice.inert = true;
+    state = "closed";
+    pointerController.abort();
+    notice.setAttribute("aria-hidden", "true");
+    notice.classList.remove("is-active");
+    notice.style.pointerEvents = "none";
+    if (exitAnimation) {
+      try { exitAnimation.cancel(); } catch (_) {}
+      exitAnimation = null;
+    }
+    resetMotionStyles();
+  }
+
+  function closeNotification(reason, immediate = false, vector = null) {
+    if (state === "closed") return;
+    if (state === "closing") {
+      if (immediate) {
+        if (exitAnimation) {
+          try { exitAnimation.cancel(); } catch (_) {}
+          exitAnimation = null;
+        }
+        hideImmediately();
+      }
+      return;
+    }
+    state = "closed";
+    exitReason = reason;
+    if (timerId) window.clearTimeout(timerId);
+    timerId = 0;
+    if (progressAnimation) {
+      try { progressAnimation.cancel(); } catch (_) {}
+      progressAnimation = null;
+    }
+    if (entranceAnimation) {
+      try { entranceAnimation.cancel(); } catch (_) {}
+      entranceAnimation = null;
+    }
+    if (dragFrame) cancelAnimationFrame(dragFrame);
+    dragFrame = 0;
+    pointerState = null;
+    notice.style.pointerEvents = "none";
+    if (immediate || reason === "timeout" || reducedMotion.matches) {
+      hideImmediately();
+      return;
+    }
+
+    state = "closing";
+    const fromTransform = notice.style.transform || "translate(-50%, 0) scale(1)";
+    const toTransform = vector || "translate(-50%, -24px) scale(.98)";
+    if (typeof notice.animate === "function") {
+      try {
+        exitAnimation = notice.animate([
+          { transform: fromTransform, opacity: Number(notice.style.opacity || 1) },
+          { transform: toTransform, opacity: 0 }
+        ], {
+          duration: exitDuration,
+          easing: "cubic-bezier(.4,0,1,1)",
+          fill: "forwards"
+        });
+        exitAnimation.onfinish = () => {
+          if (state === "closing") hideImmediately();
+        };
+        exitAnimation.oncancel = null;
+        return;
+      } catch (error) {
+        console.warn("Animasi penutupan notifikasi tidak tersedia.", error);
+      }
+    }
+    hideImmediately();
+  }
+
+  function startCountdown() {
+    if (countdownStarted || state !== "visible") return;
+    countdownStarted = true;
+    const startedAt = performance.now();
+    deadline = startedAt + 2000;
+    progressFill.style.transform = "scaleX(1)";
+
+    if (typeof progressFill.animate === "function") {
+      try {
+        progressAnimation = progressFill.animate(
+          [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }],
+          { duration: 2000, easing: "linear", fill: "forwards" }
+        );
+      } catch (error) {
+        progressFill.style.transition = "none";
+        progressFill.style.transform = "scaleX(1)";
+        requestAnimationFrame(() => {
+          progressFill.style.transition = "transform 2000ms linear";
+          progressFill.style.transform = "scaleX(0)";
+        });
+        console.warn("Animasi progress menggunakan fallback CSS.", error);
+      }
+    } else {
+      progressFill.style.transition = "none";
+      requestAnimationFrame(() => {
+        progressFill.style.transition = "transform 2000ms linear";
+        progressFill.style.transform = "scaleX(0)";
+      });
+    }
+
+    const checkDeadline = () => {
+      if (state !== "visible") return;
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        closeNotification("timeout", true);
+      } else {
+        timerId = window.setTimeout(checkDeadline, remaining);
+      }
+    };
+    timerId = window.setTimeout(checkDeadline, 2000);
+  }
+
+  function showNotice(nextMode) {
+    if (state !== "hidden" || !pwa || pwa.isInstalled()) return;
+    if (nextMode === "install" && !pwa.getPrompt()) return;
+
+    mode = nextMode;
+    state = "entering";
+    countdownStarted = false;
+    deadline = 0;
+    noticeText.textContent = nextMode === "ios"
+      ? "Bagikan, lalu Tambah ke Layar Utama"
+      : "Pasang aplikasi ini";
+    installButton.hidden = nextMode !== "install";
+    notice.hidden = false;
+    notice.inert = false;
+    notice.setAttribute("aria-hidden", "false");
+    notice.classList.add("is-active");
+    notice.style.pointerEvents = "auto";
+    progressFill.style.transition = "none";
+    progressFill.style.transform = "scaleX(1)";
+    notice.style.transform = "translate(-50%,-120%) scale(.98)";
+    notice.style.opacity = "0";
+    notice.style.willChange = "transform, opacity";
+
+    requestAnimationFrame(() => {
+      if (state !== "entering") return;
+      if (reducedMotion.matches || typeof notice.animate !== "function") {
+        notice.style.transform = "translate(-50%,0) scale(1)";
+        notice.style.opacity = "1";
+        state = "visible";
+        notice.style.willChange = "";
+        startCountdown();
+        return;
+      }
+      try {
+        entranceAnimation = notice.animate([
+          { transform: "translate(-50%,-120%) scale(.98)", opacity: 0 },
+          { transform: "translate(-50%,0) scale(1)", opacity: 1 }
+        ], {
+          duration: entranceDuration,
+          easing: "cubic-bezier(.22,1,.36,1)",
+          fill: "forwards"
+        });
+        entranceAnimation.onfinish = () => {
+          if (state !== "entering") return;
+          state = "visible";
+          notice.style.transform = "translate(-50%,0) scale(1)";
+          notice.style.opacity = "1";
+          notice.style.willChange = "";
+          if (entranceAnimation) {
+            try { entranceAnimation.cancel(); } catch (_) {}
+            entranceAnimation = null;
+          }
+          startCountdown();
+        };
+      } catch (error) {
+        state = "visible";
+        notice.style.transform = "translate(-50%,0) scale(1)";
+        notice.style.opacity = "1";
+        notice.style.willChange = "";
+        startCountdown();
+        console.warn("Animasi masuk notifikasi tidak tersedia.", error);
+      }
+    });
+  }
+
+  function directionVector(direction, dx, dy) {
+    if (direction === "left") return `translate(calc(-50% - ${Math.max(Math.abs(dx), window.innerWidth)}px), ${dy}px) scale(.98)`;
+    if (direction === "right") return `translate(calc(-50% + ${Math.max(Math.abs(dx), window.innerWidth)}px), ${dy}px) scale(.98)`;
+    if (direction === "up") return `translate(-50%, ${Math.min(dy - notice.offsetHeight, -window.innerHeight)}px) scale(.98)`;
+    return `translate(-50%, ${Math.max(dy + notice.offsetHeight, window.innerHeight)}px) scale(.98)`;
+  }
+
+  function updateDrag(event) {
+    if (!pointerState || pointerState.pointerId !== event.pointerId || state !== "visible") return;
+    pointerState.dx = event.clientX - pointerState.startX;
+    pointerState.dy = event.clientY - pointerState.startY;
+    const distance = Math.hypot(pointerState.dx, pointerState.dy);
+    const opacity = Math.max(.35, 1 - distance / 260);
+    if (dragFrame) cancelAnimationFrame(dragFrame);
+    dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      if (!pointerState || state !== "visible") return;
+      notice.style.transform = `translate(calc(-50% + ${pointerState.dx}px), ${pointerState.dy}px) scale(1)`;
+      notice.style.opacity = String(opacity);
+    });
+  }
+
+  notice.addEventListener("pointerdown", (event) => {
+    if (state !== "visible" || event.target.closest("button")) return;
+    pointerState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      dx: 0,
+      dy: 0
+    };
+    try { notice.setPointerCapture(event.pointerId); } catch (_) {}
+  }, { signal: pointerController.signal });
+
+  notice.addEventListener("pointermove", updateDrag, { signal: pointerController.signal });
+
+  notice.addEventListener("pointerup", (event) => {
+    if (!pointerState || pointerState.pointerId !== event.pointerId || state !== "visible") return;
+    const drag = pointerState;
+    pointerState = null;
+    const horizontal = Math.abs(drag.dx) > Math.abs(drag.dy);
+    const distance = horizontal ? Math.abs(drag.dx) : Math.abs(drag.dy);
+    const dimension = horizontal ? notice.offsetWidth : notice.offsetHeight;
+    const threshold = Math.min(60, dimension * .25);
+
+    if (distance >= threshold) {
+      const direction = horizontal
+        ? (drag.dx < 0 ? "left" : "right")
+        : (drag.dy < 0 ? "up" : "down");
+      closeNotification("swipe", false, directionVector(direction, drag.dx, drag.dy));
+      return;
+    }
+
+    notice.style.transition = reducedMotion.matches
+      ? "opacity 120ms ease"
+      : "transform 360ms cubic-bezier(.22,1,.36,1), opacity 260ms ease";
+    notice.style.transform = "translate(-50%,0) scale(1)";
+    notice.style.opacity = "1";
+  }, { signal: pointerController.signal });
+
+  function cancelPointer(event) {
+    if (!pointerState || pointerState.pointerId !== event.pointerId) return;
+    pointerState = null;
+    notice.style.transition = "transform 360ms cubic-bezier(.22,1,.36,1), opacity 260ms ease";
+    notice.style.transform = "translate(-50%,0) scale(1)";
+    notice.style.opacity = "1";
+  }
+  notice.addEventListener("pointercancel", cancelPointer, { signal: pointerController.signal });
+  notice.addEventListener("lostpointercapture", cancelPointer, { signal: pointerController.signal });
+
+  installButton.addEventListener("click", () => {
+    if (state !== "visible" || mode !== "install") return;
+    const installEvent = pwa.getPrompt();
+    closeNotification("install", true);
+    if (!installEvent) return;
+    pwa.clearPrompt();
+    try {
+      const promptPromise = installEvent.prompt();
+      Promise.resolve(promptPromise)
+        .then(() => installEvent.userChoice)
+        .catch((error) => console.warn("Permintaan instalasi tidak dapat diselesaikan.", error));
+    } catch (error) {
+      console.warn("Permintaan instalasi gagal dijalankan.", error);
+    }
+  }, { signal: pointerController.signal });
+
+  pwa.setNoticeController({
+    showInstall: () => showNotice("install"),
+    showIOS: () => showNotice("ios"),
+    close: (reason, immediate) => closeNotification(reason, Boolean(immediate))
+  });
+})();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js", { scope: "./" })
+      .catch((error) => {
+        console.error("Pendaftaran service worker gagal:", error);
+      });
+  }, { once: true });
+}
+</script>
+
+</body>
+</html>
