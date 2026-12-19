@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ScriptLoaderGenerator</title>
-<meta name="theme-color" content="#e8a548">
+<meta name="theme-color" content="#f97316">
 <link rel="manifest" href="./manifest.json">
 <link rel="apple-touch-icon" href="./icons/icon-192.png">
 <script>
@@ -293,9 +293,9 @@
     --text: #ece8f5;
     --muted: #8d84a3;
     --muted-2: #635a78;
-    --accent: #e8a548;
-    --accent-dim: rgba(232,165,72,0.14);
-    --accent-ink: #1a1508;
+    --accent: #f97316;
+    --accent-dim: rgba(249,115,22,0.14);
+    --accent-ink: #1f0e02;
     --good: #6ec39a;
     --good-soft: rgba(110,195,154,0.12);
     --bad: #e0725f;
@@ -307,7 +307,7 @@
   html,body{height:100%; margin:0;}
   body{
     background:
-      radial-gradient(ellipse 700px 400px at 12% -10%, rgba(232,165,72,0.08), transparent 60%),
+      radial-gradient(ellipse 700px 400px at 12% -10%, rgba(249,115,22,0.08), transparent 60%),
       radial-gradient(ellipse 600px 500px at 100% 100%, rgba(120,100,200,0.06), transparent 55%),
       var(--bg);
     color:var(--text);
@@ -610,7 +610,7 @@
   }
   .settings-trigger::after{ content:""; position:absolute; inset:-5px; }
   .settings-trigger svg{ width:18px; height:18px; }
-  .settings-trigger:hover{ background:var(--surface-2); border-color:rgba(232,165,72,0.55); }
+  .settings-trigger:hover{ background:var(--surface-2); border-color:rgba(249,115,22,0.55); }
   .settings-trigger[aria-expanded="true"]{ border-color:var(--accent); color:var(--accent); }
   .settings-trigger:active{ transform:scale(0.96); }
   .settings-trigger:focus-visible,
@@ -714,8 +714,8 @@
     width:40px; height:40px;
     border-radius:12px;
     color:var(--accent);
-    background:linear-gradient(145deg, rgba(232,165,72,0.24), rgba(232,165,72,0.07));
-    border:1px solid rgba(232,165,72,0.28);
+    background:linear-gradient(145deg, rgba(249,115,22,0.24), rgba(249,115,22,0.07));
+    border:1px solid rgba(249,115,22,0.28);
   }
   .install-icon svg{ width:20px; height:20px; }
   .install-icon .icon-done{ display:none; }
@@ -747,7 +747,7 @@
     border-radius:999px;
     color:var(--accent);
     background:var(--accent-dim);
-    border:1px solid rgba(232,165,72,0.3);
+    border:1px solid rgba(249,115,22,0.3);
   }
   .install-item[data-state="guide"] .install-badge{
     color:var(--muted);

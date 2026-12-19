@@ -1,7 +1,7 @@
 /* ScriptLoaderGenerator - service worker cache dasar, tanpa alur pembaruan UI. */
 "use strict";
 
-const CACHE_NAME = "scriptloadergenerator-shell-v5";
+const CACHE_NAME = "scriptloadergenerator-shell-v6";
 const APP_BASE = self.registration.scope;
 const OFFLINE_URL = new URL("./offline.html", APP_BASE).href;
 const INDEX_URL = new URL("./index.html", APP_BASE).href;

@@ -28,9 +28,9 @@ Perilaku:
 - Service worker hanya menangani GET same-origin dan aset shell yang terdaftar eksplisit. Request API dan request non-GET tidak di-cache.
 
 Pemeriksaan Chrome DevTools:
-1. Buka DevTools > Application > Manifest. Pastikan nama, warna, start URL, dan ketiga entri ikon terbaca.
+1. Buka DevTools > Application > Manifest. Pastikan nama, warna tema oranye (#f97316), start URL, dan ketiga entri ikon terbaca.
 2. Buka Application > Service Workers. Pastikan service-worker.js berstatus activated.
-3. Buka Application > Cache Storage. Periksa cache scriptloadergenerator-shell-v5.
+3. Buka Application > Cache Storage. Periksa cache scriptloadergenerator-shell-v6.
 4. Untuk offline, muat halaman sekali sampai service worker aktif, pilih Network > Offline, lalu muat ulang. Halaman offline.html harus tampil jika dokumen utama tidak tersedia di cache.
 5. Buka menu tiga titik > Install pada browser/perangkat yang memenuhi syarat. Uji pembatalan prompt dan status setelah aplikasi benar-benar terpasang.
 6. Pastikan pengujian dilakukan melalui HTTPS atau localhost.
