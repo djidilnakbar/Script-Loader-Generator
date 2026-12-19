@@ -1,7 +1,7 @@
 /* ScriptLoaderGenerator - service worker cache dasar, tanpa alur pembaruan UI. */
 "use strict";
 
-const CACHE_NAME = "scriptloadergenerator-shell-v3";
+const CACHE_NAME = "scriptloadergenerator-shell-v4";
 const APP_BASE = self.registration.scope;
 const OFFLINE_URL = new URL("./offline.html", APP_BASE).href;
 const INDEX_URL = new URL("./index.html", APP_BASE).href;
@@ -15,6 +15,17 @@ const PRECACHE_URLS = [
   new URL("./icons/icon-512-maskable.png", APP_BASE).href
 ];
 
+// Respons hasil redirect tidak boleh dipakai untuk navigasi; salin menjadi respons biasa.
+async function cleanRedirect(response) {
+  if (!response.redirected) return response;
+  const body = await response.blob();
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers
+  });
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
@@ -23,7 +34,7 @@ self.addEventListener("install", (event) => {
         if (!response.ok || response.type !== "basic") {
           throw new Error(`Precache gagal untuk aset: ${new URL(url).pathname}`);
         }
-        await cache.put(url, response);
+        await cache.put(url, await cleanRedirect(response));
       }
     })
   );
