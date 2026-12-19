@@ -30,13 +30,17 @@ Perilaku:
 Pemeriksaan Chrome DevTools:
 1. Buka DevTools > Application > Manifest. Pastikan nama, warna, start URL, dan ketiga entri ikon terbaca.
 2. Buka Application > Service Workers. Pastikan service-worker.js berstatus activated.
-3. Buka Application > Cache Storage. Periksa cache scriptloadergenerator-shell-v4.
+3. Buka Application > Cache Storage. Periksa cache scriptloadergenerator-shell-v5.
 4. Untuk offline, muat halaman sekali sampai service worker aktif, pilih Network > Offline, lalu muat ulang. Halaman offline.html harus tampil jika dokumen utama tidak tersedia di cache.
 5. Buka menu tiga titik > Install pada browser/perangkat yang memenuhi syarat. Uji pembatalan prompt dan status setelah aplikasi benar-benar terpasang.
 6. Pastikan pengujian dilakukan melalui HTTPS atau localhost.
 
+Deteksi status terpasang (isInstalled, berlapis):
+- display-mode standalone / fullscreen / minimal-ui / window-controls-overlay, navigator.standalone (iOS), referrer android-app://, getInstalledRelatedApps() (related_applications memakai URL relatif ./manifest.json yang diselesaikan browser ke domain mana pun), dan penanda localStorage pwa-installed.
+- beforeinstallprompt yang menyala dianggap bukti belum terpasang dan menghapus penanda usang.
+
 Hasil pemeriksaan paket:
 - Struktur ZIP dan keberadaan semua aset precache diperiksa.
 - Dimensi ikon PNG diperiksa: 32x32, 192x192, 512x512, dan 512x512 maskable.
-- JSON manifest divalidasi.
-- Pemeriksaan sintaks JavaScript dan uji runtime/browser perlu dijalankan pada lingkungan deployment; tidak diklaim telah diuji di Chrome fisik.
+- JSON manifest divalidasi; sintaks JS diperiksa dengan node --check.
+- Uji otomatis di Chromium (Playwright, localhost) untuk menu, state Install, service worker, dan offline. Uji install nyata di perangkat tetap perlu dilakukan di deployment HTTPS.
