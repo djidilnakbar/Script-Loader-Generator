@@ -1,5 +1,5 @@
 {
-  "id": "scriptloadergenerator",
+  "id": "./",
   "name": "ScriptLoaderGenerator",
   "short_name": "ScriptLoader",
   "description": "Kelola dan tampilkan script loadstring dengan rapi.",
@@ -9,8 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#100e16",
-  "theme_color": "#f97316",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
   "prefer_related_applications": false,
   "icons": [
     {
@@ -30,6 +30,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "manifest.json"
     }
   ]
 }

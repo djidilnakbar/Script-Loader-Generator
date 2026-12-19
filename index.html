@@ -3,31 +3,36 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>ScriptLoaderGenerator</title>
-<meta name="description" content="Kelola dan tampilkan script loadstring dengan rapi.">
-<meta name="theme-color" content="#f97316">
+<meta name="theme-color" content="#ffffff">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ScriptLoader">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <script>
-  /* Dipasang sinkron di awal: Chrome bisa menembakkan beforeinstallprompt sebelum halaman selesai dimuat.
-     Satu-satunya sumber state event install. Event hanya bisa dipakai sekali. */
-  (function(){
-    'use strict';
-    var core = window.__pwaCore = { promptEvent: null, onChange: null };
-    window.addEventListener('beforeinstallprompt', function(e){
-      e.preventDefault();
-      core.promptEvent = e;
-      /* Event ini bukti aplikasi BELUM terpasang: buang penanda usang agar bisa dipasang ulang. */
-      try { localStorage.removeItem('pwa-installed'); } catch (err) { /* storage tidak tersedia */ }
-      if (typeof core.onChange === 'function') core.onChange();
-    });
-  })();
+/* PWA: pendengar dipasang sinkron paling awal agar event beforeinstallprompt tidak terlewat. Satu sumber state: window.__pwa */
+(function () {
+  var pwa = window.__pwa = { deferred: null, installedEvent: false };
+  var KEY = 'pwa-installed';
+  function emit() {
+    try { window.dispatchEvent(new CustomEvent('pwa:change')); } catch (e) { /* abaikan */ }
+  }
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    pwa.deferred = event;
+    try { localStorage.removeItem(KEY); } catch (e) { /* penyimpanan tidak tersedia */ }
+    emit();
+  });
+  window.addEventListener('appinstalled', function () {
+    pwa.deferred = null;
+    pwa.installedEvent = true;
+    try { localStorage.setItem(KEY, '1'); } catch (e) { /* penyimpanan tidak tersedia */ }
+    emit();
+  });
+})();
 </script>
+<title>ScriptLoaderGenerator</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -333,196 +338,166 @@
     opacity:0;
   }
 
-  /* ===== Menu tiga titik (Install PWA) ===== */
-  .menu{
-    --o:#f97316;
-    --o-2:#fb923c;
-    --o-soft:rgba(249,115,22,0.14);
-    --o-line:rgba(249,115,22,0.32);
+  /* ===== Menu tiga titik ===== */
+  .menu-wrap{ position:relative; flex-shrink:0; margin-left:auto; }
+  .menu-btn{
     position:relative;
-    flex-shrink:0;
-    margin-left:auto;
-  }
-  .menu-trigger{
-    position:relative;
-    display:grid;
-    place-items:center;
     width:40px; height:40px;
-    padding:0;
-    border-radius:12px;
+    display:flex; align-items:center; justify-content:center;
     background:var(--surface);
     border:1px solid var(--line);
+    border-radius:12px;
     color:var(--muted);
     cursor:pointer;
-    transition:color .16s ease, background-color .16s ease, border-color .16s ease;
+    padding:0;
+    transition:color .15s ease, background .15s ease, border-color .15s ease;
   }
-  .menu-trigger::after{ content:""; position:absolute; inset:-2px; }
-  .menu-trigger svg{ width:18px; height:18px; display:block; }
-  .menu-trigger:hover{ color:var(--text); border-color:var(--o-line); }
-  .menu-trigger:active{ background:var(--surface-2); }
-  .menu-trigger:focus-visible{ outline:2px solid var(--o); outline-offset:2px; }
-  .menu-trigger[aria-expanded="true"]{ color:var(--o-2); background:var(--o-soft); border-color:var(--o-line); }
+  .menu-btn::after{ content:""; position:absolute; inset:-2px; }
+  .menu-btn svg{ width:18px; height:18px; }
+  .menu-btn:hover{ color:var(--text); background:var(--surface-2); }
+  .menu-btn:active{ background:var(--bg-2); }
+  .menu-btn[aria-expanded="true"]{ color:var(--text); background:var(--surface-2); border-color:var(--muted-2); }
+  .menu-btn:focus-visible, .menu-item:focus-visible, .menu-panel:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 
   .menu-panel{
     position:absolute;
-    top:calc(100% + 10px);
+    top:calc(100% + 8px);
     right:0;
-    z-index:30;
-    width:min(340px, calc(100vw - 40px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
-    padding:8px;
+    width:340px;
+    max-width:calc(100vw - 40px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+    background:var(--surface);
+    border:1px solid var(--line);
     border-radius:18px;
-    background:#1c1826;
-    border:1px solid rgba(255,255,255,0.08);
-    box-shadow:
-      inset 0 1px 0 rgba(255,255,255,0.04),
-      0 4px 8px rgba(0,0,0,0.22),
-      0 12px 24px rgba(0,0,0,0.28),
-      0 28px 56px rgba(0,0,0,0.36);
+    box-shadow:0 1px 2px rgba(0,0,0,.30), 0 8px 24px rgba(0,0,0,.35), 0 24px 56px rgba(0,0,0,.28);
+    overflow:hidden;
+    z-index:20;
+    transform-origin:top right;
     opacity:0;
-    visibility:hidden;
-    pointer-events:none;
-    transform:translateY(-6px) scale(0.97);
-    transform-origin:100% 0;
-    transition:opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
+    transform:translateY(-6px) scale(.97);
+    transition:opacity .18s ease, transform .18s ease;
   }
-  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))){
+  @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
     .menu-panel{
-      background:rgba(28,24,38,0.84);
-      -webkit-backdrop-filter:blur(18px) saturate(140%);
-      backdrop-filter:blur(18px) saturate(140%);
+      background:rgba(28,24,38,.86);
+      -webkit-backdrop-filter:blur(14px);
+      backdrop-filter:blur(14px);
     }
   }
-  .menu-panel.open{
-    opacity:1;
-    visibility:visible;
-    pointer-events:auto;
-    transform:none;
-    transition:opacity 180ms ease, transform 180ms ease, visibility 0s;
-  }
-  .menu-panel:focus{ outline:none; }
-
-  .menu-head{
-    padding:10px 10px 12px;
-    margin-bottom:6px;
-    border-bottom:1px solid rgba(255,255,255,0.07);
-  }
-  .menu-head .menu-name{
-    margin:0;
-    font-family:var(--mono);
-    font-size:13px;
-    font-weight:700;
-    letter-spacing:0.2px;
-    color:var(--text);
-    overflow-wrap:anywhere;
-  }
-  .menu-head .menu-sub{
-    margin:3px 0 0;
-    font-size:12px;
-    line-height:1.45;
-    color:var(--muted);
-  }
-
+  .menu-panel[hidden]{ display:none; }
+  .menu-panel.open{ opacity:1; transform:none; }
+  .menu-head{ padding:16px 16px 14px; border-bottom:1px solid var(--line); }
+  .menu-head strong{ display:block; font-family:var(--mono); font-size:13.5px; font-weight:700; letter-spacing:.2px; }
+  .menu-head span{ display:block; margin-top:4px; font-size:12px; color:var(--muted); line-height:1.5; }
+  .menu-list{ padding:8px; }
   .menu-item{
-    display:flex;
-    align-items:center;
-    gap:12px;
     width:100%;
+    display:flex; align-items:center; gap:12px;
     min-height:64px;
-    padding:10px;
-    margin:0;
-    border-radius:12px;
-    border:1px solid transparent;
+    padding:12px;
     background:transparent;
+    border:none;
+    border-radius:12px;
     color:var(--text);
-    font:inherit;
+    font-family:var(--sans);
     text-align:left;
     cursor:pointer;
-    transition:background-color .16s ease, border-color .16s ease;
+    transition:background .15s ease;
   }
-  .menu-item:hover{ background:rgba(249,115,22,0.08); }
-  .menu-item:focus-visible{ outline:2px solid var(--o); outline-offset:-2px; }
+  .menu-item:hover:not([aria-disabled="true"]){ background:var(--surface-2); }
+  .menu-item:active:not([aria-disabled="true"]){ background:var(--bg-2); }
   .menu-item[aria-disabled="true"]{ cursor:default; }
-  .menu-item[aria-disabled="true"]:hover{ background:transparent; }
-  .menu-item:disabled{ cursor:not-allowed; opacity:1; }
-  .menu-item:disabled:hover{ background:transparent; }
-
   .menu-ico{
-    flex:0 0 40px;
-    display:grid;
-    place-items:center;
+    flex-shrink:0;
     width:40px; height:40px;
     border-radius:12px;
-    color:#fdba74;
-    background:linear-gradient(145deg, rgba(249,115,22,0.30), rgba(249,115,22,0.08));
-    border:1px solid var(--o-line);
+    display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(145deg, rgba(236,232,245,.14), rgba(236,232,245,.04));
+    border:1px solid var(--line);
   }
-  .menu-ico svg{ width:20px; height:20px; display:block; }
-  .menu-ico .ico-check{ display:none; }
-  .menu-item[data-state="installed"] .menu-ico{
-    color:var(--good);
-    background:linear-gradient(145deg, rgba(110,195,154,0.26), rgba(110,195,154,0.07));
-    border-color:rgba(110,195,154,0.30);
-  }
-  .menu-item[data-state="installed"] .ico-download{ display:none; }
-  .menu-item[data-state="installed"] .ico-check{ display:block; }
-
-  .menu-copy{ flex:1 1 0; min-width:0; }
-  .menu-title{
-    display:block;
-    font-size:13.5px;
-    font-weight:700;
-    line-height:1.3;
-    color:var(--text);
-  }
-  .menu-desc{
-    display:block;
-    margin-top:2px;
-    font-size:12px;
-    line-height:1.4;
-    color:var(--muted);
-  }
-
+  .menu-ico svg{ width:19px; height:19px; color:var(--text); }
+  .menu-text{ flex:1 1 0; min-width:0; }
+  .menu-title{ display:block; font-size:13.5px; font-weight:700; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .menu-desc{ display:block; margin-top:2px; font-size:12px; color:var(--muted); line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .pill{
     flex-shrink:0;
-    display:inline-flex;
-    align-items:center;
-    padding:4px 10px;
+    font-size:11px; font-weight:700; line-height:1;
+    padding:6px 10px;
     border-radius:999px;
-    font-size:11px;
-    font-weight:700;
-    line-height:1.2;
-    white-space:nowrap;
-    color:#fdba74;
-    background:var(--o-soft);
-    border:1px solid var(--o-line);
+    background:var(--accent-dim);
+    color:var(--accent);
+    border:1px solid transparent;
   }
-  .menu-item[data-state="guide"] .pill{
-    color:var(--muted);
-    background:rgba(255,255,255,0.05);
-    border-color:rgba(255,255,255,0.10);
-  }
-  .menu-item[data-state="installed"] .pill{
-    color:var(--good);
-    background:var(--good-soft);
-    border-color:rgba(110,195,154,0.30);
-  }
+  .pill.is-busy{ background:transparent; color:var(--muted); border-color:var(--line); }
+  .pill.is-done{ background:var(--good-soft); color:var(--good); }
 
-  .menu-note{
-    margin:6px 2px 2px;
-    padding:10px 12px;
-    border-radius:12px;
-    background:rgba(255,255,255,0.04);
-    border:1px solid rgba(255,255,255,0.07);
-    font-size:12px;
-    line-height:1.55;
-    color:var(--muted);
-    overflow-wrap:anywhere;
+  /* ===== Toast premium ===== */
+  .toast-host{
+    position:fixed;
+    top:calc(env(safe-area-inset-top,0px) + 12px);
+    left:0; right:0;
+    padding:0 max(12px, env(safe-area-inset-left,0px)) 0 max(12px, env(safe-area-inset-right,0px));
+    display:flex; justify-content:center;
+    pointer-events:none;
+    z-index:1000;
   }
-  .menu-note[hidden]{ display:none; }
+  .toast-host[hidden]{ display:none; }
+  .toast{
+    position:relative;
+    width:100%; max-width:420px;
+    display:flex; align-items:center; gap:12px;
+    padding:12px 14px 15px;
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:20px;
+    box-shadow:0 1px 2px rgba(0,0,0,.30), 0 8px 24px rgba(0,0,0,.35), 0 20px 48px rgba(0,0,0,.28);
+    overflow:hidden;
+    pointer-events:auto;
+    touch-action:none;
+    user-select:none;
+    -webkit-user-select:none;
+    cursor:grab;
+  }
+  .toast-ico{
+    flex-shrink:0;
+    width:42px; height:42px;
+    border-radius:13px;
+    display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(145deg, rgba(236,232,245,.14), rgba(236,232,245,.04));
+    border:1px solid var(--line);
+  }
+  .toast-ico svg{ width:20px; height:20px; color:var(--text); }
+  .toast-body{ flex:1 1 0; min-width:0; }
+  .toast-title{ display:block; font-size:14px; font-weight:700; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .toast-sub{ display:block; margin-top:1px; font-size:12px; color:var(--muted); line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .toast-sub[hidden]{ display:none; }
+  .toast-action{
+    position:relative;
+    flex-shrink:0;
+    height:34px;
+    padding:0 16px;
+    border:none;
+    border-radius:999px;
+    background:var(--text);
+    color:var(--bg);
+    font-family:var(--sans);
+    font-size:12.5px;
+    font-weight:700;
+    cursor:pointer;
+  }
+  .toast-action::before{ content:""; position:absolute; inset:-5px -2px; }
+  .toast-action[hidden]{ display:none; }
+  .toast-action:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+  .toast-bar{
+    position:absolute;
+    left:0; right:0; bottom:0;
+    height:3px;
+    background:var(--text);
+    transform-origin:left center;
+  }
 
   @media (prefers-reduced-motion: reduce){
-    .menu-panel, .menu-panel.open{ transition:none; transform:none; }
-    .menu-trigger, .menu-item{ transition:none; }
+    .menu-panel{ transition:none; transform:none; }
+    .menu-btn, .menu-item{ transition:none; }
   }
 
 </style>
@@ -540,38 +515,27 @@
     <h1>Script Loader Generator</h1>
     <p>Kelola dan tampilkan script loadstring kamu dengan rapi.</p>
   </div>
-
-  <div class="menu" id="appMenu">
-    <button type="button" class="menu-trigger" id="menuTrigger" aria-label="Menu aplikasi" aria-haspopup="dialog" aria-expanded="false" aria-controls="menuPanel">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
-        <circle cx="12" cy="5" r="1.9"></circle>
-        <circle cx="12" cy="12" r="1.9"></circle>
-        <circle cx="12" cy="19" r="1.9"></circle>
-      </svg>
+  <div class="menu-wrap" id="menuWrap">
+    <button type="button" class="menu-btn" id="menuBtn" aria-label="Buka menu" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.9"></circle><circle cx="12" cy="12" r="1.9"></circle><circle cx="12" cy="19" r="1.9"></circle></svg>
     </button>
-    <div class="menu-panel" id="menuPanel" role="dialog" aria-label="Menu aplikasi" tabindex="-1">
+    <div class="menu-panel" id="appMenu" hidden tabindex="-1">
       <div class="menu-head">
-        <p class="menu-name">ScriptLoaderGenerator</p>
-        <p class="menu-sub">Pengaturan aplikasi</p>
+        <strong>ScriptLoaderGenerator</strong>
+        <span>Pengaturan aplikasi</span>
       </div>
-      <button type="button" class="menu-item" id="installItem" data-state="guide" aria-disabled="false">
-        <span class="menu-ico" aria-hidden="true">
-          <svg class="ico-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
-            <path d="M12 3v12"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <path d="M5 21h14"></path>
-          </svg>
-          <svg class="ico-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
-            <polyline points="20 6 9 17 4 12"></polyline>
-          </svg>
-        </span>
-        <span class="menu-copy">
-          <span class="menu-title" id="installTitle">Instal aplikasi</span>
-          <span class="menu-desc" id="installDesc">Pasang di perangkat untuk akses cepat</span>
-        </span>
-        <span class="pill" id="installPill">Petunjuk</span>
-      </button>
-      <p class="menu-note" id="installNote" role="status" aria-live="polite" hidden></p>
+      <div class="menu-list" role="menu" aria-labelledby="menuBtn">
+        <button type="button" class="menu-item" id="installItem" role="menuitem">
+          <span class="menu-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          </span>
+          <span class="menu-text">
+            <span class="menu-title" id="installTitle">Install aplikasi</span>
+            <span class="menu-desc">Pasang ke layar utama untuk akses cepat.</span>
+          </span>
+          <span class="pill" id="installBadge">Install</span>
+        </button>
+      </div>
     </div>
   </div>
 </div>
@@ -671,6 +635,18 @@
         </span>
       </div>
     </div>
+  </div>
+</div>
+
+<div class="toast-host" id="toastHost" hidden>
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">
+    <span class="toast-ico" id="toastIcon" aria-hidden="true"></span>
+    <span class="toast-body">
+      <span class="toast-title" id="toastTitle"></span>
+      <span class="toast-sub" id="toastSub" hidden></span>
+    </span>
+    <button type="button" class="toast-action" id="toastAction" hidden></button>
+    <span class="toast-bar" id="toastBar" aria-hidden="true"></span>
   </div>
 </div>
 
@@ -776,282 +752,401 @@
   // init
   renderCode(DEFAULT_URL);
 
-</script>
 
-<script>
-  /* ===== PWA: menu tiga titik + install + service worker ===== */
-  (function(){
+  /* ===================== PWA: toast, menu, install ===================== */
+  (function () {
     'use strict';
 
-    const core = window.__pwaCore || { promptEvent: null, onChange: null };
-    const MARK_KEY = 'pwa-installed';
-    const DISPLAY_MODES = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'];
-    const INSTALLING_TIMEOUT_MS = 15000;
+    var TOAST_MS = 2000;
+    var SWIPE_DISTANCE = 48;
+    var SWIPE_VELOCITY = 0.5;
+    var LS_KEY = 'pwa-installed';
+    var SS_KEY = 'pwa-invite-shown';
+    var pwa = window.__pwa || { deferred: null, installedEvent: false };
 
-    const menuRoot  = document.getElementById('appMenu');
-    const trigger   = document.getElementById('menuTrigger');
-    const panel     = document.getElementById('menuPanel');
-    const item      = document.getElementById('installItem');
-    const titleEl   = document.getElementById('installTitle');
-    const descEl    = document.getElementById('installDesc');
-    const pillEl    = document.getElementById('installPill');
-    const noteEl    = document.getElementById('installNote');
-    if (!menuRoot || !trigger || !panel || !item || !titleEl || !descEl || !pillEl || !noteEl) {
-      console.warn('[PWA] Elemen menu tidak lengkap; sistem install tidak dijalankan.');
-      return;
+    var reduceMotionMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    function reduceMotion() { return !!(reduceMotionMq && reduceMotionMq.matches); }
+
+    /* ---------- ikon SVG inline (konstanta statis) ---------- */
+    var ICONS = {
+      download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
+      check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>',
+      info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>',
+      error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>'
+    };
+
+    /* ---------- komponen toast tunggal ---------- */
+    var toastHost = document.getElementById('toastHost');
+    var toastEl = document.getElementById('toast');
+    var toastIcon = document.getElementById('toastIcon');
+    var toastTitle = document.getElementById('toastTitle');
+    var toastSub = document.getElementById('toastSub');
+    var toastAction = document.getElementById('toastAction');
+    var toastBar = document.getElementById('toastBar');
+
+    var toastTimer = null;
+    var toastToken = 0;
+    var toastVisible = false;
+    var barAnim = null;
+    var enterAnim = null;
+    var exitAnim = null;
+    var toastActionHandler = null;
+    var drag = null;
+
+    function cancelAnimations() {
+      [barAnim, enterAnim, exitAnim].forEach(function (a) { if (a) { try { a.cancel(); } catch (e) { /* sudah selesai */ } } });
+      barAnim = enterAnim = exitAnim = null;
     }
 
-    let phase = 'idle';          /* idle | prompting | installing */
-    let guideOpen = false;
-    let lastOutcome = '';        /* '' | dismissed | failed */
-    let relatedInstalled = false;
-    let relatedToken = 0;
-    let installingTimer = null;
-    const modeQueries = [];
-
-    /* ---------- penanda localStorage (lapisan e) ---------- */
-    function readMark(){
-      try { return localStorage.getItem(MARK_KEY) === '1'; } catch (err) { return false; }
-    }
-    function writeMark(){
-      try { localStorage.setItem(MARK_KEY, '1'); } catch (err) { console.warn('[PWA] Penanda terpasang tidak dapat disimpan.'); }
+    function endDrag() {
+      if (drag) {
+        try { toastEl.releasePointerCapture(drag.id); } catch (e) { /* capture sudah lepas */ }
+        drag = null;
+      }
+      toastEl.style.transition = '';
+      toastEl.style.transform = '';
+      toastEl.style.opacity = '';
     }
 
-    /* ---------- deteksi terpasang (satu sumber kebenaran) ---------- */
-    DISPLAY_MODES.forEach(function(mode){
+    function finishHide(token) {
+      if (token !== toastToken) return;
+      cancelAnimations();
+      endDrag();
+      toastVisible = false;
+      toastHost.hidden = true;
+    }
+
+    /* dir: 'left' | 'right' | 'up' | 'down' | null (hilang otomatis) */
+    function hideToast(dir) {
+      if (!toastVisible) return;
+      clearTimeout(toastTimer);
+      toastTimer = null;
+      var token = ++toastToken;
+      if (barAnim) { try { barAnim.cancel(); } catch (e) { /* abaikan */ } barAnim = null; }
+      if (enterAnim) { try { enterAnim.cancel(); } catch (e) { /* abaikan */ } enterAnim = null; }
+      if (reduceMotion() || !toastEl.animate) { finishHide(token); return; }
+      var cs = window.getComputedStyle(toastEl);
+      var fromTransform = toastEl.style.transform || 'none';
+      var fromOpacity = toastEl.style.opacity !== '' ? toastEl.style.opacity : cs.opacity;
+      var dist = 140, tx = 0, ty = 0;
+      if (dir === 'left') tx = -dist;
+      else if (dir === 'right') tx = dist;
+      else if (dir === 'down') ty = dist;
+      else ty = -dist;
       try {
-        const mq = window.matchMedia('(display-mode: ' + mode + ')');
-        if (mq) modeQueries.push(mq);
-      } catch (err) { /* browser tanpa matchMedia display-mode */ }
+        exitAnim = toastEl.animate(
+          [{ transform: fromTransform, opacity: fromOpacity },
+           { transform: 'translate3d(' + tx + 'px,' + ty + 'px,0)', opacity: 0 }],
+          { duration: 200, easing: 'ease-out', fill: 'forwards' }
+        );
+        exitAnim.onfinish = function () { finishHide(token); };
+        exitAnim.oncancel = function () { /* dibatalkan oleh toast baru */ };
+      } catch (e) {
+        finishHide(token);
+      }
+    }
+
+    /* opts: { kind, title, sub, actionLabel, onAction, alert } */
+    function showToast(opts) {
+      clearTimeout(toastTimer);
+      toastToken++;
+      cancelAnimations();
+      endDrag();
+
+      toastIcon.innerHTML = ICONS[opts.kind] || ICONS.info;
+      toastTitle.textContent = opts.title || '';
+      if (opts.sub) { toastSub.textContent = opts.sub; toastSub.hidden = false; }
+      else { toastSub.textContent = ''; toastSub.hidden = true; }
+      if (opts.actionLabel && typeof opts.onAction === 'function') {
+        toastAction.textContent = opts.actionLabel;
+        toastAction.hidden = false;
+        toastActionHandler = opts.onAction;
+      } else {
+        toastAction.textContent = '';
+        toastAction.hidden = true;
+        toastActionHandler = null;
+      }
+      toastEl.setAttribute('role', opts.alert ? 'alert' : 'status');
+      toastEl.setAttribute('aria-live', opts.alert ? 'assertive' : 'polite');
+
+      toastHost.hidden = false;
+      toastVisible = true;
+
+      if (!reduceMotion() && toastEl.animate) {
+        enterAnim = toastEl.animate(
+          [{ transform: 'translate3d(0,-16px,0)', opacity: 0 }, { transform: 'translate3d(0,0,0)', opacity: 1 }],
+          { duration: 200, easing: 'ease-out' }
+        );
+      }
+      if (toastBar.animate) {
+        barAnim = toastBar.animate(
+          [{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }],
+          { duration: TOAST_MS, easing: 'linear', fill: 'forwards' }
+        );
+      }
+      toastTimer = setTimeout(function () { hideToast(null); }, TOAST_MS);
+    }
+
+    /* ---------- geser untuk menutup ---------- */
+    toastEl.addEventListener('pointerdown', function (e) {
+      if (!toastVisible || drag) return;
+      if (e.target.closest && e.target.closest('.toast-action')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (enterAnim) { try { enterAnim.cancel(); } catch (err) { /* abaikan */ } enterAnim = null; }
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, dy: 0 };
+      try { toastEl.setPointerCapture(e.pointerId); } catch (err) { /* abaikan */ }
+      toastEl.style.transition = 'none';
     });
 
-    function matchesDisplayMode(){
-      return modeQueries.some(function(mq){ return mq.matches; });
-    }
+    toastEl.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dx = e.clientX - drag.x;
+      drag.dy = e.clientY - drag.y;
+      var dist = Math.max(Math.abs(drag.dx), Math.abs(drag.dy));
+      toastEl.style.transform = 'translate3d(' + drag.dx + 'px,' + drag.dy + 'px,0)';
+      toastEl.style.opacity = String(Math.max(0.25, 1 - dist / 220));
+    });
 
-    function isIosLike(){
-      const ua = navigator.userAgent || '';
-      return /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    function releaseDrag(e, cancelled) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag;
+      var horizontal = Math.abs(d.dx) >= Math.abs(d.dy);
+      var dist = horizontal ? Math.abs(d.dx) : Math.abs(d.dy);
+      var elapsed = Math.max(1, e.timeStamp - d.t);
+      var velocity = dist / elapsed;
+      var dir = horizontal ? (d.dx < 0 ? 'left' : 'right') : (d.dy < 0 ? 'up' : 'down');
+      try { toastEl.releasePointerCapture(d.id); } catch (err) { /* abaikan */ }
+      drag = null;
+      if (!cancelled && (dist > SWIPE_DISTANCE || (dist > 8 && velocity > SWIPE_VELOCITY))) {
+        hideToast(dir);
+      } else {
+        toastEl.style.transition = 'transform 160ms ease-out, opacity 160ms ease-out';
+        toastEl.style.transform = 'translate3d(0,0,0)';
+        toastEl.style.opacity = '1';
+        var token = toastToken;
+        setTimeout(function () {
+          if (token === toastToken && !drag) { toastEl.style.transition = ''; toastEl.style.transform = ''; toastEl.style.opacity = ''; }
+        }, 180);
+      }
     }
+    toastEl.addEventListener('pointerup', function (e) { releaseDrag(e, false); });
+    toastEl.addEventListener('pointercancel', function (e) { releaseDrag(e, true); });
 
-    function isInstalled(){
-      /* beforeinstallprompt yang menyala = bukti BELUM terpasang (mengalahkan semua lapisan lain). */
-      if (core.promptEvent) return false;
-      if (matchesDisplayMode()) return true;                                   /* (a) */
-      if (navigator.standalone === true) return true;                          /* (b) iOS */
-      if (typeof document.referrer === 'string' && document.referrer.indexOf('android-app://') === 0) return true; /* (c) */
-      if (relatedInstalled) return true;                                       /* (d) */
-      if (phase === 'installing') return false;                                /* tunggu appinstalled / standalone */
-      return readMark();                                                       /* (e) */
-    }
+    toastAction.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var fn = toastActionHandler;
+      if (typeof fn === 'function') fn();
+    });
 
-    function refreshRelated(){
-      if (typeof navigator.getInstalledRelatedApps !== 'function') return Promise.resolve();
-      const token = ++relatedToken;
-      let request;
-      try { request = navigator.getInstalledRelatedApps(); }
-      catch (err) { console.warn('[PWA] getInstalledRelatedApps gagal:', err && err.name); return Promise.resolve(); }
-      return Promise.resolve(request).then(function(apps){
-        if (token !== relatedToken || core.promptEvent) return;
-        relatedInstalled = Array.isArray(apps) && apps.length > 0;
-        render();
-      }).catch(function(err){
-        console.warn('[PWA] getInstalledRelatedApps ditolak:', err && err.name);
+    /* ---------- deteksi terpasang (satu sumber kebenaran) ---------- */
+    var DISPLAY_MODES = ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'];
+    var displayMqs = [];
+    if (window.matchMedia) {
+      DISPLAY_MODES.forEach(function (mode) {
+        try { displayMqs.push(window.matchMedia('(display-mode: ' + mode + ')')); } catch (e) { /* mode tidak dikenal */ }
       });
     }
+    var relatedInstalled = false;
+    var phase = 'idle'; /* idle | installing */
+    var busy = false;
 
-    /* ---------- teks panduan ---------- */
-    function guideText(){
-      if (!window.isSecureContext) {
-        return 'Pemasangan memerlukan HTTPS atau localhost. Buka situs ini lewat alamat yang aman.';
-      }
-      if (!('serviceWorker' in navigator)) {
-        return 'Browser ini tidak mendukung service worker, sehingga aplikasi belum dapat dipasang dari sini.';
-      }
-      if (isIosLike()) {
-        return 'Di iPhone atau iPad: ketuk Bagikan, lalu pilih Tambah ke Layar Utama.';
-      }
-      let text = '';
-      if (lastOutcome === 'dismissed') text += 'Pemasangan dibatalkan. ';
-      if (lastOutcome === 'failed') text += 'Pemasangan tidak dapat dimulai. ';
-      if (navigator.onLine === false) text += 'Anda sedang offline; sambungkan internet lalu coba lagi. ';
-      text += 'Buka menu browser lalu pilih Instal aplikasi atau Tambahkan ke layar utama. ' +
-              'Syaratnya: HTTPS atau localhost, manifest valid, dan service worker aktif.';
-      return text;
+    function lsGet() { try { return localStorage.getItem(LS_KEY) === '1'; } catch (e) { return false; } }
+    function lsSet() { try { localStorage.setItem(LS_KEY, '1'); } catch (e) { /* abaikan */ } }
+    function lsClear() { try { localStorage.removeItem(LS_KEY); } catch (e) { /* abaikan */ } }
+
+    function isStandaloneNow() {
+      for (var i = 0; i < displayMqs.length; i++) { if (displayMqs[i].matches) return true; }
+      if (window.navigator.standalone === true) return true;
+      if (typeof document.referrer === 'string' && document.referrer.indexOf('android-app://') === 0) return true;
+      return false;
     }
 
-    /* ---------- render tunggal ---------- */
-    function setItemState(state, title, desc, pill, disabled, ariaDisabled){
-      item.setAttribute('data-state', state);
-      titleEl.textContent = title;
-      descEl.textContent = desc;
-      pillEl.textContent = pill;
-      item.disabled = disabled;
-      item.setAttribute('aria-disabled', ariaDisabled ? 'true' : 'false');
-      item.setAttribute('aria-busy', state === 'installing' ? 'true' : 'false');
+    function isInstalled() {
+      if (isStandaloneNow()) return true;
+      if (pwa.deferred) return false; /* beforeinstallprompt aktif = bukti belum terpasang */
+      if (pwa.installedEvent) return true;
+      if (relatedInstalled) return true;
+      return lsGet();
     }
 
-    function render(){
-      let state;
-      if (isInstalled()) {
-        guideOpen = false;
-        setItemState('installed', 'Aplikasi sudah terpasang', 'Berjalan di perangkat Anda', 'Terpasang', true, true);
-        state = 'installed';
-      } else if (phase === 'installing') {
-        guideOpen = false;
-        setItemState('installing', 'Memasang aplikasi', 'Menunggu konfirmasi perangkat', 'Memasang', false, true);
-        state = 'installing';
-      } else if (core.promptEvent || phase === 'prompting') {
-        guideOpen = false;
-        setItemState('ready', 'Instal aplikasi', 'Pasang di layar utama untuk akses cepat', 'Siap', false, phase === 'prompting');
-        state = 'ready';
-      } else {
-        setItemState('guide', 'Instal aplikasi', 'Lihat cara memasang di perangkat ini', 'Petunjuk', false, false);
-        state = 'guide';
-      }
-      if (state === 'guide' && guideOpen) {
-        noteEl.textContent = guideText();
-        noteEl.hidden = false;
-      } else {
-        noteEl.textContent = '';
-        noteEl.hidden = true;
+    function checkRelatedApps() {
+      if (!navigator.getInstalledRelatedApps) return Promise.resolve();
+      try {
+        return navigator.getInstalledRelatedApps().then(function (apps) {
+          relatedInstalled = !!(apps && apps.length > 0);
+        }).catch(function () { /* API ditolak atau tidak tersedia */ });
+      } catch (e) {
+        return Promise.resolve();
       }
     }
 
-    function refreshAll(){
+    /* ---------- render item Install ---------- */
+    var installItem = document.getElementById('installItem');
+    var installTitle = document.getElementById('installTitle');
+    var installBadge = document.getElementById('installBadge');
+
+    function setItem(disabled, title, badge, cls) {
+      if (disabled) { installItem.setAttribute('disabled', ''); installItem.setAttribute('aria-disabled', 'true'); }
+      else { installItem.removeAttribute('disabled'); installItem.setAttribute('aria-disabled', 'false'); }
+      installTitle.textContent = title;
+      installBadge.textContent = badge;
+      installBadge.className = 'pill' + (cls ? ' ' + cls : '');
+    }
+
+    function render() {
+      if (phase === 'installing' && !isStandaloneNow() && !pwa.installedEvent) {
+        setItem(true, 'Memasang aplikasi', 'Memasang', 'is-busy');
+        return;
+      }
+      if (phase === 'installing') phase = 'idle';
+      if (isInstalled()) setItem(true, 'Aplikasi sudah terpasang', 'Terpasang', 'is-done');
+      else setItem(false, 'Install aplikasi', 'Install', '');
+    }
+
+    function recheck() {
       render();
-      refreshRelated();
+      return checkRelatedApps().then(render);
     }
 
     /* ---------- aksi install ---------- */
-    function clearInstallingTimer(){
-      if (installingTimer !== null) { clearTimeout(installingTimer); installingTimer = null; }
+    function isIos() {
+      var ua = navigator.userAgent || '';
+      return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     }
 
-    function armInstallingTimer(){
-      clearInstallingTimer();
-      installingTimer = setTimeout(function(){
-        installingTimer = null;
-        if (phase === 'installing') { phase = 'idle'; render(); }
-      }, INSTALLING_TIMEOUT_MS);
+    function startInstall() {
+      if (busy) return;
+      if (isInstalled()) {
+        render();
+        showToast({ kind: 'check', title: 'Aplikasi sudah terpasang' });
+        return;
+      }
+      var ev = pwa.deferred;
+      if (!ev) {
+        if (isIos()) showToast({ kind: 'info', title: 'Install belum tersedia di browser ini', sub: 'Ketuk Bagikan, lalu Tambah ke Layar Utama' });
+        else showToast({ kind: 'info', title: 'Install belum tersedia di browser ini' });
+        return;
+      }
+      busy = true;
+      pwa.deferred = null; /* event hanya bisa dipakai sekali */
+      showToast({ kind: 'download', title: 'Memasang aplikasi' });
+      var promptPromise;
+      try { promptPromise = Promise.resolve(ev.prompt()).then(function () { return ev.userChoice; }); }
+      catch (err) { promptPromise = Promise.reject(err); }
+      promptPromise.then(function (choice) {
+        if (choice && choice.outcome === 'accepted') {
+          lsSet();
+          phase = 'installing';
+        } else {
+          showToast({ kind: 'info', title: 'Instalasi dibatalkan' });
+        }
+      }).catch(function () {
+        showToast({ kind: 'error', title: 'Instalasi gagal', sub: 'Coba lagi beberapa saat lagi', alert: true });
+      }).then(function () {
+        busy = false;
+        render();
+      });
     }
 
-    function failInstall(err){
-      console.warn('[PWA] Pemasangan gagal:', err && err.name ? err.name : err);
-      phase = 'idle';
-      lastOutcome = 'failed';
-      guideOpen = true;
-      render();
+    installItem.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (installItem.getAttribute('aria-disabled') === 'true') return;
+      startInstall();
+      closeMenu(false);
+    });
+
+    /* ---------- menu tiga titik ---------- */
+    var menuWrap = document.getElementById('menuWrap');
+    var menuBtn = document.getElementById('menuBtn');
+    var menuPanel = document.getElementById('appMenu');
+    var menuOpen = false;
+    var menuCloseTimer = null;
+
+    function openMenu() {
+      if (menuOpen) return;
+      clearTimeout(menuCloseTimer);
+      menuOpen = true;
+      menuPanel.hidden = false;
+      void menuPanel.offsetWidth;
+      menuPanel.classList.add('open');
+      menuBtn.setAttribute('aria-expanded', 'true');
+      menuBtn.setAttribute('aria-label', 'Tutup menu');
+      var first = installItem.getAttribute('aria-disabled') === 'true' ? menuPanel : installItem;
+      first.focus();
     }
 
-    function onInstallClick(){
-      if (item.disabled || item.getAttribute('aria-disabled') === 'true') return;
-      if (isInstalled()) { render(); return; }          /* pengecekan tepat sebelum prompt() */
+    function closeMenu(returnFocus) {
+      if (!menuOpen) return;
+      menuOpen = false;
+      menuPanel.classList.remove('open');
+      menuBtn.setAttribute('aria-expanded', 'false');
+      menuBtn.setAttribute('aria-label', 'Buka menu');
+      clearTimeout(menuCloseTimer);
+      if (reduceMotion()) menuPanel.hidden = true;
+      else menuCloseTimer = setTimeout(function () { if (!menuOpen) menuPanel.hidden = true; }, 190);
+      if (returnFocus) menuBtn.focus();
+    }
 
-      const evt = core.promptEvent;
-      if (!evt) { guideOpen = !guideOpen; render(); return; }
+    menuBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (menuOpen) closeMenu(false); else openMenu();
+    });
+    document.addEventListener('click', function (e) {
+      if (menuOpen && !menuWrap.contains(e.target)) closeMenu(false);
+    });
+    menuWrap.addEventListener('focusout', function (e) {
+      if (menuOpen && e.relatedTarget && !menuWrap.contains(e.relatedTarget)) closeMenu(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (menuOpen) { closeMenu(true); return; }
+      if (toastVisible) hideToast(null);
+    });
 
-      core.promptEvent = null;                          /* event hanya bisa dipakai sekali */
-      phase = 'prompting';
-      lastOutcome = '';
-      let choice;
-      try {
-        evt.prompt();                                   /* dipanggil langsung dari klik pengguna */
-        choice = evt.userChoice;
-      } catch (err) {
-        failInstall(err);
+    /* ---------- toast ajakan (maks. sekali per sesi) ---------- */
+    function maybeInvite() {
+      if (!pwa.deferred || isInstalled() || isStandaloneNow()) return;
+      var shown = false;
+      try { shown = sessionStorage.getItem(SS_KEY) === '1'; } catch (e) { /* abaikan */ }
+      if (shown) return;
+      try { sessionStorage.setItem(SS_KEY, '1'); } catch (e) { /* abaikan */ }
+      showToast({ kind: 'download', title: 'Pasang aplikasi ini', actionLabel: 'Install', onAction: startInstall });
+    }
+
+    /* ---------- pemicu pengecekan ulang ---------- */
+    var lastInstalledEvent = pwa.installedEvent;
+    window.addEventListener('pwa:change', function () {
+      if (pwa.deferred) relatedInstalled = false;
+      if (pwa.installedEvent && !lastInstalledEvent) {
+        lastInstalledEvent = true;
+        phase = 'idle';
+        render();
+        showToast({ kind: 'check', title: 'Aplikasi berhasil terpasang' });
         return;
       }
       render();
-      Promise.resolve(choice).then(function(result){
-        if (result && result.outcome === 'accepted') {
-          phase = 'installing';
-          writeMark();
-          armInstallingTimer();
-        } else {
-          phase = 'idle';
-          lastOutcome = 'dismissed';
-          guideOpen = true;
-        }
-        render();
-      }).catch(failInstall);
-    }
-
-    item.addEventListener('click', onInstallClick);
-
-    /* ---------- event siklus install ---------- */
-    core.onChange = function(){
-      relatedInstalled = false;
-      relatedToken++;
-      lastOutcome = '';
-      render();
-    };
-
-    window.addEventListener('appinstalled', function(){
-      core.promptEvent = null;
-      clearInstallingTimer();
-      phase = 'idle';
-      lastOutcome = '';
-      writeMark();
-      render();
+      maybeInvite();
     });
-
-    window.addEventListener('load', refreshAll);
-    window.addEventListener('pageshow', refreshAll);
-    document.addEventListener('visibilitychange', function(){
-      if (document.visibilityState === 'visible') refreshAll();
-    });
-    window.addEventListener('online', render);
-    window.addEventListener('offline', render);
-    modeQueries.forEach(function(mq){
-      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', refreshAll);
-    });
-
-    /* ---------- menu: satu state, satu pemicu, satu panel ---------- */
-    function isOpen(){ return panel.classList.contains('open'); }
-
-    function openMenu(){
-      panel.classList.add('open');
-      trigger.setAttribute('aria-expanded', 'true');
-      refreshAll();
-    }
-
-    function closeMenu(returnFocus){
-      panel.classList.remove('open');
-      trigger.setAttribute('aria-expanded', 'false');
-      if (returnFocus) trigger.focus();
-    }
-
-    trigger.addEventListener('click', function(){
-      if (isOpen()) closeMenu(false); else openMenu();
-    });
-
-    document.addEventListener('pointerdown', function(e){
-      if (isOpen() && !menuRoot.contains(e.target)) closeMenu(false);
-    });
-
-    document.addEventListener('keydown', function(e){
-      if (e.key === 'Escape' && isOpen()) {
-        e.preventDefault();
-        closeMenu(true);
-      }
-    });
-
-    menuRoot.addEventListener('focusout', function(e){
-      if (isOpen() && e.relatedTarget && !menuRoot.contains(e.relatedTarget)) closeMenu(false);
+    window.addEventListener('pageshow', recheck);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) recheck(); });
+    displayMqs.forEach(function (mq) {
+      if (mq.addEventListener) mq.addEventListener('change', recheck);
+      else if (mq.addListener) mq.addListener(recheck);
     });
 
     /* ---------- service worker ---------- */
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', function(){
-        navigator.serviceWorker.register('service-worker.js', { scope: './' }).catch(function(err){
-          console.warn('[PWA] Service worker gagal didaftarkan:', err && err.message ? err.message : err);
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('service-worker.js', { scope: './' }).catch(function (err) {
+          console.warn('Pendaftaran service worker gagal:', err && err.name ? err.name : 'error');
         });
       });
     }
 
-    render();
+    /* ---------- init ---------- */
+    recheck().then(maybeInvite);
   })();
+
 </script>
 </body>
 </html>

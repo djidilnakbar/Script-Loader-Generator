@@ -3,72 +3,50 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#f97316">
+<meta name="theme-color" content="#ffffff">
 <title>Offline - ScriptLoaderGenerator</title>
 <style>
-  :root{
-    --bg:#100e16; --surface:#1c1826; --line:#2c2637;
-    --text:#ece8f5; --muted:#8d84a3; --orange:#f97316; --orange-soft:rgba(249,115,22,0.14);
-  }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{height:100%; margin:0;}
+  :root{ --bg:#100e16; --surface:#1c1826; --line:#2c2637; --text:#ece8f5; --muted:#8d84a3; --accent:#e8a548; }
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; margin:0; }
   body{
-    background:
-      radial-gradient(ellipse 700px 400px at 12% -10%, rgba(249,115,22,0.10), transparent 60%),
-      var(--bg);
-    color:var(--text);
+    background:var(--bg); color:var(--text);
     font-family:"Inter","Segoe UI",Roboto,sans-serif;
     display:flex; align-items:center; justify-content:center;
-    padding:max(20px, env(safe-area-inset-top,0px)) max(20px, env(safe-area-inset-right,0px)) max(20px, env(safe-area-inset-bottom,0px)) max(20px, env(safe-area-inset-left,0px));
+    padding:calc(env(safe-area-inset-top,0px) + 20px) 20px calc(env(safe-area-inset-bottom,0px) + 20px);
   }
   .card{
     width:100%; max-width:380px; text-align:center;
     background:var(--surface); border:1px solid var(--line); border-radius:20px;
-    padding:32px 24px;
-    box-shadow:0 8px 16px rgba(0,0,0,.28), 0 24px 48px rgba(0,0,0,.38);
+    padding:32px 24px; box-shadow:0 1px 2px rgba(0,0,0,.3), 0 12px 32px rgba(0,0,0,.35);
   }
   .ico{
-    width:64px; height:64px; margin:0 auto 20px; border-radius:18px;
-    display:grid; place-items:center; color:#fdba74;
-    background:linear-gradient(145deg, rgba(249,115,22,.28), rgba(249,115,22,.08));
-    border:1px solid rgba(249,115,22,.28);
+    width:56px; height:56px; margin:0 auto 18px; border-radius:16px;
+    display:flex; align-items:center; justify-content:center;
+    background:linear-gradient(145deg, rgba(236,232,245,.12), rgba(236,232,245,.04));
+    border:1px solid var(--line);
   }
-  .ico svg{ width:30px; height:30px; }
+  .ico svg{ width:26px; height:26px; }
   h1{ margin:0 0 8px; font-size:18px; font-weight:700; }
-  p{ margin:0 0 24px; font-size:13.5px; line-height:1.6; color:var(--muted); }
+  p{ margin:0 0 22px; font-size:13.5px; line-height:1.6; color:var(--muted); }
   button{
-    position:relative; min-height:44px; padding:12px 24px; border:none; border-radius:12px;
-    background:var(--orange); color:#1a1508; font:inherit; font-size:14px; font-weight:700; cursor:pointer;
-    transition:filter .15s ease, transform .1s ease;
+    min-height:44px; padding:0 22px; border:none; border-radius:999px;
+    background:var(--text); color:var(--bg); font-family:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
   }
-  button:hover{ filter:brightness(1.08); }
-  button:active{ transform:scale(0.97); }
-  button:focus-visible{ outline:2px solid var(--orange); outline-offset:3px; }
-  @media (prefers-reduced-motion: reduce){ button{ transition:none; } }
+  button:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
 </style>
 </head>
 <body>
-  <main class="card">
+  <main class="card" role="main">
     <div class="ico" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="1" y1="1" x2="23" y2="23"></line>
-        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
-        <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
-        <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
-        <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
-        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
-        <line x1="12" y1="20" x2="12.01" y2="20"></line>
-      </svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="#ece8f5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path><path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
     </div>
     <h1>Anda sedang offline</h1>
-    <p>Halaman ini belum tersimpan di perangkat. Periksa koneksi internet Anda, lalu coba lagi.</p>
-    <button type="button" id="retryBtn">Coba lagi</button>
+    <p>Halaman ini belum tersimpan di perangkat. Periksa koneksi internet, lalu coba lagi.</p>
+    <button type="button" id="retry">Coba lagi</button>
   </main>
   <script>
-    (function(){
-      var btn = document.getElementById('retryBtn');
-      if (btn) btn.addEventListener('click', function(){ window.location.reload(); });
-    })();
+    document.getElementById('retry').addEventListener('click', function () { window.location.reload(); });
   </script>
 </body>
 </html>
