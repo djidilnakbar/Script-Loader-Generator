@@ -3,43 +3,57 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#e8a548">
 <title>Offline - ScriptLoaderGenerator</title>
 <style>
-  :root{ --bg:#100e16; --surface:#1c1826; --line:#2c2637; --text:#ece8f5; --muted:#8d84a3; --accent:#e8a548; }
-  *{ box-sizing:border-box; }
-  html,body{ height:100%; margin:0; }
+  :root{
+    --bg:#100e16; --surface:#1c1826; --line:#2c2637; --text:#ece8f5; --muted:#8d84a3;
+    --accent:#e8a548; --accent-dim:rgba(232,165,72,0.14); --accent-ink:#1a1508;
+    --sans:"Inter","Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
   body{
-    background:var(--bg); color:var(--text);
-    font-family:"Inter","Segoe UI",Roboto,sans-serif;
+    background:radial-gradient(ellipse 700px 400px at 12% -10%, rgba(232,165,72,0.08), transparent 60%), var(--bg);
+    color:var(--text); font-family:var(--sans);
     display:flex; align-items:center; justify-content:center;
-    padding:calc(env(safe-area-inset-top,0px) + 20px) 20px calc(env(safe-area-inset-bottom,0px) + 20px);
+    padding:calc(24px + env(safe-area-inset-top,0px)) calc(20px + env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) calc(20px + env(safe-area-inset-left,0px));
   }
   .card{
     width:100%; max-width:380px; text-align:center;
     background:var(--surface); border:1px solid var(--line); border-radius:20px;
-    padding:32px 24px; box-shadow:0 1px 2px rgba(0,0,0,.3), 0 12px 32px rgba(0,0,0,.35);
+    padding:32px 24px;
+    box-shadow:0 8px 24px rgba(0,0,0,.35), 0 24px 48px -12px rgba(0,0,0,.5);
   }
-  .ico{
-    width:56px; height:56px; margin:0 auto 18px; border-radius:16px;
+  .icon{
+    width:56px; height:56px; margin:0 auto 20px; border-radius:16px;
     display:flex; align-items:center; justify-content:center;
-    background:linear-gradient(145deg, rgba(236,232,245,.12), rgba(236,232,245,.04));
-    border:1px solid var(--line);
+    background:linear-gradient(145deg, rgba(232,165,72,.30), rgba(232,165,72,.08));
+    border:1px solid rgba(232,165,72,.22);
   }
-  .ico svg{ width:26px; height:26px; }
-  h1{ margin:0 0 8px; font-size:18px; font-weight:700; }
-  p{ margin:0 0 22px; font-size:13.5px; line-height:1.6; color:var(--muted); }
+  .icon svg{width:26px;height:26px;}
+  h1{margin:0 0 8px;font-size:18px;font-weight:700;}
+  p{margin:0 0 24px;font-size:13.5px;line-height:1.6;color:var(--muted);}
   button{
-    min-height:44px; padding:0 22px; border:none; border-radius:999px;
-    background:var(--text); color:var(--bg); font-family:inherit; font-size:13.5px; font-weight:700; cursor:pointer;
+    position:relative; min-height:44px; padding:0 22px; border:none; border-radius:12px;
+    background:var(--accent); color:var(--accent-ink);
+    font-family:var(--sans); font-size:13.5px; font-weight:700; cursor:pointer;
   }
-  button:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+  button:focus-visible{outline:2px solid var(--accent); outline-offset:3px;}
 </style>
 </head>
 <body>
-  <main class="card" role="main">
-    <div class="ico" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#ece8f5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path><path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
+  <main class="card">
+    <div class="icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#e8a548" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="1" y1="1" x2="23" y2="23"></line>
+        <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+        <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+        <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+        <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+        <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+        <line x1="12" y1="20" x2="12.01" y2="20"></line>
+      </svg>
     </div>
     <h1>Anda sedang offline</h1>
     <p>Halaman ini belum tersimpan di perangkat. Periksa koneksi internet, lalu coba lagi.</p>
