@@ -559,6 +559,8 @@
 
   /* ===== Menu tiga titik ===== */
   .menu-wrap{ position:relative; flex-shrink:0; margin-left:auto; }
+  .menu-wrap[hidden]{ display:none !important; }
+  .top:focus{ outline:none; }
   .menu-btn{
     position:relative;
     width:34px; height:34px;
@@ -755,7 +757,7 @@
 </head>
 <body>
 
-<div class="top">
+<div class="top" id="appTop" tabindex="-1">
   <div class="mark">
     <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <polyline points="4 17 10 11 4 5"></polyline>
@@ -1316,6 +1318,16 @@
   function renderInstall() {
     var installing = P.isInstalling();
     var installed = !installing && P.isInstalled();
+    /* Menu buatan hanya memuat Install: saat terpasang, tutup, pindahkan fokus, lalu sembunyikan total. */
+    if (installed) {
+      if (menuOpen) { closeMenu(false); }
+      if (menuWrap.contains(document.activeElement)) {
+        try { document.getElementById('appTop').focus({ preventScroll: true }); } catch (e) { /* fokus tidak wajib */ }
+      }
+      menuWrap.hidden = true;
+    } else {
+      menuWrap.hidden = false;
+    }
     var stateName = installed ? 'installed' : (installing ? 'installing' : 'install');
     var disabled = installed || installing;
     installItem.setAttribute('data-state', stateName);
