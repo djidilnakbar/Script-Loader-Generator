@@ -5,7 +5,7 @@
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache"
+          "value": "max-age=0, must-revalidate"
         }
       ]
     },
@@ -18,7 +18,7 @@
         },
         {
           "key": "Cache-Control",
-          "value": "no-cache"
+          "value": "max-age=0, must-revalidate"
         }
       ]
     }

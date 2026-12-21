@@ -1,4 +1,4 @@
-var CACHE='slg-v2';
+var CACHE='slg-v1';
 var FILES=['./','offline.html','manifest.json','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png'];
 self.addEventListener('install',function(e){
   self.skipWaiting();
@@ -21,7 +21,7 @@ self.addEventListener('fetch',function(e){
   if(req.method!=='GET'||new URL(req.url).origin!==location.origin)return;
   if(req.mode==='navigate'){
     e.respondWith(fetch(req).then(function(r){return save(req,r)}).catch(function(){
-      return caches.match(req,{ignoreSearch:true}).then(function(r){return r||caches.match('./')}).then(function(r){return r||caches.match('offline.html')}).then(function(r){return r||Response.error()});
+      return caches.match(req,{ignoreSearch:true}).then(function(r){return r||caches.match('offline.html')}).then(function(r){return r||Response.error()});
     }));
   }else{
     e.respondWith(caches.match(req).then(function(r){return r||fetch(req).then(function(n){return save(req,n)})}).catch(function(){return Response.error()}));
