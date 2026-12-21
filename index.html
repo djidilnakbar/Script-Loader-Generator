@@ -2,6 +2,29 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
+<script>
+(function(){
+  var subs=[],P=window.PWAInstall={prompt:null,installed:false,related:false,busy:false,
+    on:function(f){subs.push(f)},emit:function(t){subs.forEach(function(f){f(t)})}};
+  var KEY='pwa-installed';
+  P.mark=function(v){try{v?localStorage.setItem(KEY,'1'):localStorage.removeItem(KEY)}catch(e){console.warn('Penyimpanan diblokir')}};
+  P.isInstalled=function(){
+    if(P.prompt)return false;
+    if(['standalone','fullscreen','minimal-ui','window-controls-overlay'].some(function(m){return matchMedia('(display-mode: '+m+')').matches}))return true;
+    if(navigator.standalone===true||P.installed||P.related)return true;
+    try{return localStorage.getItem(KEY)==='1'}catch(e){return false}
+  };
+  addEventListener('beforeinstallprompt',function(e){e.preventDefault();P.prompt=e;P.installed=P.related=P.busy=false;P.mark(false);P.emit('ready')});
+  addEventListener('appinstalled',function(){P.prompt=null;P.installed=true;P.busy=false;P.mark(true);P.emit('installed')});
+  if('serviceWorker' in navigator){
+    P.firstVisit=!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(function(e){console.warn('Service worker gagal:',e.message)});
+  }
+})();
+</script>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e8a548">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>ScriptLoaderGenerator</title>
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -311,6 +334,23 @@
     opacity:0;
   }
 
+  .dl{flex:0 0 auto;align-self:center;position:relative;width:44px;height:44px;margin:-4px 0;display:flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,var(--surface-2),var(--surface));color:var(--text);cursor:pointer;transition:transform .16s,opacity .16s,border-color .16s,box-shadow .16s}
+  .dl svg{width:21px;height:21px}
+  .dl.ready{color:var(--accent)}
+  .dl:hover{border-color:var(--accent);color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.28)}
+  .dl:active{transform:scale(.96)}
+  .dl:focus-visible,.toast button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .dl:disabled{opacity:.6}
+  [hidden]{display:none!important}
+  .toast{position:fixed;z-index:50;top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;margin:auto;width:min(420px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:12px 12px 15px;border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:0 2px 6px rgba(0,0,0,.3),0 18px 40px rgba(0,0,0,.4);overflow:hidden;touch-action:none;user-select:none}
+  .toast .ic{flex:0 0 40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--accent-soft),var(--accent-dim));color:var(--accent)}
+  .toast .ic svg{width:20px;height:20px}
+  .toast .tx{flex:1;min-width:0}
+  .toast b,.toast small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast b{font-size:13.5px}
+  .toast small{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .toast button{flex:0 0 auto;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:700 13px var(--sans);cursor:pointer}
+  .toast .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent);transform-origin:left}
 </style>
 </head>
 <body>
@@ -326,6 +366,7 @@
     <h1>Script Loader Generator</h1>
     <p>Kelola dan tampilkan script loadstring kamu dengan rapi.</p>
   </div>
+  <button type="button" class="dl" id="dlBtn" aria-label="Install aplikasi" title="Install aplikasi" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></button>
 </div>
 
 <div class="tabs">
@@ -528,6 +569,141 @@
   // init
   renderCode(DEFAULT_URL);
 
+</script>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden>
+  <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></span><span class="tx"><b></b><small></small></span>
+  <button type="button">Install</button><i class="bar"></i>
+</div>
+<script>
+(function(){
+  var P=window.PWAInstall,$=function(i){return document.getElementById(i)};
+  var btn=$('dlBtn'),toast=$('toast'),act=toast.querySelector('button'),bar=toast.querySelector('.bar');
+  var title=toast.querySelector('b'),sub=toast.querySelector('small');
+  var still=matchMedia('(prefers-reduced-motion: reduce)');
+  var timer=0,anims=[],drag=null,tapped=0,touched=false,start=Date.now(),SEEN='pwa-install-toast-seen',seenMem=false;
+  var ua=navigator.userAgent;
+  var ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  var inApp=/Android/.test(ua)&&(/; wv\)|GSA\//.test(ua)||document.referrer.indexOf('android-app://com.google.android.googlequicksearchbox')===0);
+  var supported='onbeforeinstallprompt' in window;
+
+  function stop(){clearTimeout(timer);anims.forEach(function(a){a.cancel()});anims=[];drag=null;toast.style.transform=toast.style.opacity=''}
+  function hide(x,y){
+    clearTimeout(timer);drag=null;
+    if(x===undefined||still.matches){stop();toast.hidden=true;return}
+    var a=toast.animate([{transform:toast.style.transform||'none',opacity:toast.style.opacity||1},{transform:'translate3d('+x+'px,'+y+'px,0)',opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
+    anims.push(a);a.onfinish=function(){stop();toast.hidden=true};
+  }
+  function showToast(t,s,action,error){
+    stop();title.textContent=t;sub.textContent=s||'';sub.hidden=!s;act.hidden=!action;
+    toast.setAttribute('role',error?'alert':'status');toast.hidden=false;
+    if(!still.matches)anims.push(toast.animate([{transform:'translateY(-12px)',opacity:0},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'}));
+    anims.push(bar.animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:2000,easing:'linear',fill:'forwards'}));
+    timer=setTimeout(function(){hide(0,-80)},2000);
+  }
+
+  function render(){
+    var gone=P.isInstalled();
+    if(gone&&document.activeElement===btn)$('appTop').focus();
+    btn.hidden=gone;btn.disabled=P.busy;
+    btn.classList.toggle('ready',!!P.prompt);
+    var label=P.busy?'Memasang aplikasi':'Install aplikasi';
+    btn.setAttribute('aria-label',label);btn.title=label;btn.setAttribute('aria-busy',String(P.busy));
+  }
+  function check(){
+    render();
+    if(!navigator.getInstalledRelatedApps)return;
+    navigator.getInstalledRelatedApps().then(function(l){P.related=l.length>0;render()}).catch(function(e){console.warn('Cek aplikasi gagal:',e.message)});
+  }
+  async function install(){
+    if(P.busy)return;
+    render();
+    if(P.isInstalled())return;
+    var ev=P.prompt;
+    if(ev){
+      P.prompt=null;P.busy=true;render();showToast('Memasang aplikasi');
+      try{
+        ev.prompt();
+        var c=await ev.userChoice;
+        if(c.outcome==='accepted'){P.installed=true;P.mark(true)}
+        else showToast('Instalasi dibatalkan');
+      }catch(e){console.warn('Prompt gagal:',e.message);showToast('Instalasi gagal','Coba lagi nanti',false,true)}
+      P.busy=false;render();return;
+    }
+    if(ios){showToast('Pasang di perangkat ini','Ketuk Bagikan, lalu Tambah ke Layar Utama');return}
+    if(inApp){
+      showToast('Membuka di Chrome');
+      location.href='intent://'+location.host+location.pathname+location.search+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(location.href.split('#')[0])+';end';
+      return;
+    }
+    tapped=Date.now();
+    if(Date.now()-start<=8000)showToast('Menyiapkan pemasangan','Ketuk tombol Download lagi sebentar lagi');
+    else if(!supported)showToast('Install belum tersedia di browser ini','',false,true);
+    else showToast('Belum ada izin pasang','Cek menu browser: Instal aplikasi');
+  }
+
+  function invite(){
+    var seen=seenMem;
+    try{seen=seen||localStorage.getItem(SEEN)||sessionStorage.getItem(SEEN)}catch(e){}
+    if(seen||P.isInstalled()||(!P.prompt&&!ios))return;
+    requestAnimationFrame(function(){requestAnimationFrame(function(){
+      if(seenMem||document.visibilityState!=='visible'||(!P.prompt&&!ios))return;
+      seenMem=true;
+      try{localStorage.setItem(SEEN,'1')}catch(e){try{sessionStorage.setItem(SEEN,'1')}catch(x){}}
+      showToast('Pasang aplikasi ini',ios?'Ketuk Bagikan, lalu Tambah ke Layar Utama':'',!ios);
+    })});
+  }
+
+  btn.addEventListener('click',install);
+  act.addEventListener('click',function(){hide();install()});
+  addEventListener('keydown',function(e){if(e.key==='Escape'&&!toast.hidden)hide()});
+  toast.addEventListener('pointerdown',function(e){
+    if(e.target===act||!e.isPrimary)return;
+    drag={x:e.clientX,y:e.clientY,t:e.timeStamp,dx:0,dy:0};toast.setPointerCapture(e.pointerId);
+  });
+  toast.addEventListener('pointermove',function(e){
+    if(!drag)return;
+    drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
+    toast.style.transform='translate3d('+drag.dx+'px,'+drag.dy+'px,0)';
+    toast.style.opacity=Math.max(.2,1-Math.hypot(drag.dx,drag.dy)/220);
+  });
+  function release(e){
+    if(!drag)return;
+    var x=drag.dx,y=drag.dy,d=Math.max(Math.abs(x),Math.abs(y)),v=d/Math.max(1,e.timeStamp-drag.t);drag=null;
+    if(e.type==='pointerup'&&(d>48||(v>.5&&d>10))){
+      Math.abs(x)>Math.abs(y)?hide(Math.sign(x)*innerWidth,y):hide(x,Math.sign(y)*innerHeight*.6);return;
+    }
+    if(!still.matches)anims.push(toast.animate([{transform:toast.style.transform,opacity:toast.style.opacity},{transform:'none',opacity:1}],{duration:160}));
+    toast.style.transform=toast.style.opacity='';
+  }
+  toast.addEventListener('pointerup',release);
+  toast.addEventListener('pointercancel',release);
+
+  P.on(function(type){
+    render();
+    if(type==='installed')showToast('Aplikasi berhasil terpasang');
+    if(type==='ready'){
+      if(tapped&&Date.now()-tapped<=10000){tapped=0;showToast('Siap dipasang','',true)}
+      else invite();
+    }
+  });
+  addEventListener('pageshow',check);
+  addEventListener('load',check);
+  document.addEventListener('visibilitychange',function(){check();invite()});
+  ['standalone','fullscreen','minimal-ui','window-controls-overlay'].forEach(function(m){matchMedia('(display-mode: '+m+')').addEventListener('change',check)});
+  check();invite();
+
+  ['pointerdown','keydown','input'].forEach(function(n){addEventListener(n,function(){touched=true},{once:true,capture:true})});
+  if(supported&&P.firstVisit&&'serviceWorker' in navigator){
+    navigator.serviceWorker.ready.then(function(){setTimeout(function(){
+      if(P.prompt||P.isInstalled()||touched||$('urlInput').value)return;
+      try{
+        if(sessionStorage.getItem('pwa-recovery-done'))return;
+        sessionStorage.setItem('pwa-recovery-done','1');
+      }catch(e){return}
+      location.reload();
+    },3000)});
+  }
+})();
 </script>
 </body>
 </html>
