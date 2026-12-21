@@ -1,4 +1,4 @@
-var CACHE='slg-v2';
+var CACHE='slg-v3';
 var FILES=['./','offline.html','manifest.json','icons/icon-192.png','icons/icon-512.png','icons/icon-maskable-512.png'];
 self.addEventListener('install',function(e){
   self.skipWaiting();
