@@ -2,809 +2,1366 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<meta name="description" content="Buat prompt AI untuk mengubah website Anda menjadi aplikasi PWA yang bisa diinstal.">
+<title>Prompt PWA Studio</title>
+
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Prompt PWA">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+
 <script>
-(function(){
-  var subs=[],mem={};
-  var KEY='pwa-installed',ANN='pwa-installed-announced';
-  var P=window.PWAInstall={prompt:null,installed:false,related:false,busy:false,
-    on:function(f){subs.push(f)},
-    emit:function(t){subs.slice().forEach(function(f){try{f(t)}catch(e){console.warn('Pelanggan PWAInstall gagal:',e.message)}})}};
-  /* Penyimpanan berlapis: localStorage, lalu sessionStorage, lalu memori */
-  P.get=function(k){
-    try{var v=localStorage.getItem(k);if(v!==null)return v}catch(e){/* diblokir: lanjut ke cadangan */}
-    try{var s=sessionStorage.getItem(k);if(s!==null)return s}catch(x){/* diblokir: lanjut ke memori */}
-    return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;
-  };
-  P.set=function(k,v){
-    mem[k]=v;
-    try{localStorage.setItem(k,v);return}catch(e){/* diblokir: lanjut ke cadangan */}
-    try{sessionStorage.setItem(k,v)}catch(x){/* diblokir: memori sudah terisi */}
-  };
-  P.del=function(k){
-    delete mem[k];
-    try{localStorage.removeItem(k)}catch(e){/* diblokir */}
-    try{sessionStorage.removeItem(k)}catch(x){/* diblokir */}
-  };
-  P.mark=function(v){v?P.set(KEY,'1'):P.del(KEY)};
-  P.standalone=function(){
-    try{
-      return ['standalone','fullscreen','minimal-ui','window-controls-overlay'].some(function(m){return matchMedia('(display-mode: '+m+')').matches})||navigator.standalone===true;
-    }catch(e){return false}
-  };
-  /* Satu-satunya sumber kebenaran status terpasang */
-  P.isInstalled=function(){
-    if(P.prompt)return false;
-    if(P.standalone())return true;
-    if(P.installed||P.related)return true;
-    return P.get(KEY)==='1';
-  };
-  addEventListener('beforeinstallprompt',function(e){
-    e.preventDefault();
-    P.prompt=e;P.installed=P.related=P.busy=false;
-    P.mark(false);P.del(ANN);
-    P.emit('ready');
-  });
-  addEventListener('appinstalled',function(){
-    P.prompt=null;P.installed=true;P.busy=false;P.mark(true);
-    P.emit('installed');
-  });
-  if('serviceWorker' in navigator){
-    P.firstVisit=!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(function(e){console.warn('Service worker gagal:',e.message)});
+/* PWA inti: dijalankan paling awal, sinkron, sebelum skrip lain. */
+(function () {
+  'use strict';
+  var KEY = 'pwa-installed-v2';
+  var ANN_KEY = 'pwa-installed-announced';
+  var announcedMem = false;
+  var announcedSession = false;
+  var pollTimer = 0;
+  var RECOVERY_KEY = 'pwa-recovery-done';
+  var deferredPrompt = null;
+  var relatedInstalled = false;
+  var processing = false;
+  var processingTimer = 0;
+  var interacted = false;
+  var loadedAt = Date.now();
+  var swSupported = 'serviceWorker' in navigator && /^https?:$/.test(location.protocol);
+  var hadController = !!(swSupported && navigator.serviceWorker.controller);
+  var supportsPrompt = 'onbeforeinstallprompt' in window;
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  function readFlag() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
+  function writeFlag(on) { try { if (on) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch (e) {} }
+  function notify() { window.dispatchEvent(new CustomEvent('pwa-install-state')); }
+  function readAnn() {
+    if (announcedMem) return true;
+    try { if (localStorage.getItem(ANN_KEY) === '1') return true; } catch (e) {}
+    try { if (sessionStorage.getItem(ANN_KEY) === '1') return true; } catch (e) {}
+    return false;
   }
+  function writeAnn(on) {
+    announcedMem = !!on;
+    try { if (on) localStorage.setItem(ANN_KEY, '1'); else localStorage.removeItem(ANN_KEY); } catch (e) {}
+    try { if (on) sessionStorage.setItem(ANN_KEY, '1'); else sessionStorage.removeItem(ANN_KEY); } catch (e) {}
+  }
+  /* Satu-satunya jalur pengumuman berhasil terpasang. kind: 'new' (baru dipasang) atau 'existing' (sudah ada di perangkat). */
+  function announce(kind) {
+    if (announcedSession) return;
+    if (kind !== 'new' && readAnn()) return;
+    announcedSession = true;
+    writeAnn(true);
+    window.dispatchEvent(new CustomEvent('pwa-installed-announce', { detail: { kind: kind } }));
+  }
+  function stopPoll() { clearInterval(pollTimer); pollTimer = 0; }
+  /* Konfirmasi cadangan setelah pengguna menerima prompt: appinstalled tidak selalu menyala. */
+  function startConfirmPoll() {
+    stopPoll();
+    var tries = 0;
+    pollTimer = setInterval(function () {
+      tries++;
+      if (!processing || tries > 15) { stopPoll(); return; }
+      if (runningAsApp()) { confirmInstalled(); return; }
+      checkRelated();
+    }, 2000);
+  }
+  function confirmInstalled() {
+    stopPoll();
+    deferredPrompt = null;
+    setProcessing(false);
+    writeFlag(true);
+    notify();
+    announce('new');
+  }
+  function modeMatch(mode) { try { return !!(window.matchMedia && window.matchMedia('(display-mode: ' + mode + ')').matches); } catch (e) { return false; } }
+
+  function runningAsApp() {
+    return modeMatch('standalone') || modeMatch('fullscreen') || modeMatch('minimal-ui') || modeMatch('window-controls-overlay') ||
+      navigator.standalone === true;
+  }
+  /* Satu-satunya sumber kebenaran status terpasang. */
+  function isInstalled() {
+    if (runningAsApp()) return true;
+    if (deferredPrompt) return false;
+    return relatedInstalled || readFlag();
+  }
+  function checkRelated() {
+    if (!navigator.getInstalledRelatedApps) return;
+    try {
+      navigator.getInstalledRelatedApps().then(function (apps) {
+        var found = !!(apps && apps.length) && !deferredPrompt;
+        if (found && processing) { relatedInstalled = true; confirmInstalled(); return; }
+        if (found !== relatedInstalled) { relatedInstalled = found; notify(); }
+        if (found) scheduleExisting();
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  /* Aplikasi sudah ada di perangkat saat halaman dibuka di tab browser: umumkan sekali, setelah dicek ulang. */
+  function scheduleExisting() {
+    if (runningAsApp() || announcedSession || readAnn()) return;
+    setTimeout(function () {
+      if (runningAsApp() || deferredPrompt || processing || !isInstalled()) return;
+      announce('existing');
+    }, 1500);
+  }
+  function setProcessing(on) {
+    processing = on;
+    clearTimeout(processingTimer);
+    if (on) processingTimer = setTimeout(function () { processing = false; notify(); }, 30000);
+  }
+
+  /* Aplikasi Google / WebView tidak selalu bisa memasang PWA: arahkan ke Chrome. */
+  var isInApp = /android/i.test(navigator.userAgent) && (/; wv\)|GSA\//.test(navigator.userAgent) ||
+    (document.referrer || '').indexOf('android-app://com.google.android.googlequicksearchbox') === 0);
+  function openInChrome() {
+    location.href = 'intent://' + location.host + location.pathname + location.search +
+      '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' +
+      encodeURIComponent(location.href) + ';end';
+  }
+
+  window.PWAInstall = {
+    isInApp: isInApp,
+    openInChrome: openInChrome,
+    isIOS: isIOS,
+    supportsPrompt: supportsPrompt,
+    loadedAt: loadedAt,
+    isStandalone: isInstalled,
+    isInstalled: isInstalled,
+    isProcessing: function () { return processing; },
+    canPrompt: function () { return !!deferredPrompt && !isInstalled(); },
+    recheck: function () { checkRelated(); notify(); },
+    install: function () {
+      checkRelated();
+      if (isInstalled()) return Promise.resolve('installed');
+      if (!deferredPrompt) return Promise.resolve('manual');
+      var promptEvent = deferredPrompt;
+      deferredPrompt = null;
+      try {
+        var result = promptEvent.prompt();
+        return Promise.resolve(result).then(function () { return promptEvent.userChoice; }).then(function (choice) {
+          if (choice && choice.outcome === 'accepted') { setProcessing(true); writeFlag(true); notify(); startConfirmPoll(); return 'accepted'; }
+          notify();
+          return 'dismissed';
+        }).catch(function () { notify(); return 'unavailable'; });
+      } catch (error) { notify(); return Promise.resolve('unavailable'); }
+    }
+  };
+
+  /* Listener install dipasang sinkron: event bisa datang sebelum halaman selesai dimuat. */
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    deferredPrompt = event;
+    relatedInstalled = false;
+    setProcessing(false);
+    stopPoll();
+    writeFlag(false);
+    writeAnn(false);
+    announcedSession = false;
+    notify();
+  });
+  window.addEventListener('appinstalled', function () { confirmInstalled(); });
+  window.addEventListener('pageshow', function () { checkRelated(); notify(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { checkRelated(); notify(); } });
+  if (window.matchMedia) {
+    ['standalone', 'fullscreen', 'minimal-ui', 'window-controls-overlay'].forEach(function (mode) {
+      try {
+        var q = window.matchMedia('(display-mode: ' + mode + ')');
+        if (q.addEventListener) q.addEventListener('change', notify);
+        else if (q.addListener) q.addListener(notify);
+      } catch (e) {}
+    });
+  }
+  if (runningAsApp()) writeFlag(true);
+  checkRelated();
+  if (!runningAsApp() && readFlag()) scheduleExisting();
+
+  /* Service worker didaftarkan segera, tanpa menunggu load. */
+  if (swSupported) {
+    try {
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(function (error) {
+        console.error('Pendaftaran service worker gagal:', error && error.message ? error.message : error);
+      });
+    } catch (error) {
+      console.error('Pendaftaran service worker gagal:', error && error.message ? error.message : error);
+    }
+  }
+
+  /* Pemulihan senyap satu kali pada kunjungan pertama bila event install tidak kunjung datang. */
+  (function scheduleRecovery() {
+    if (!swSupported || !supportsPrompt || hadController) return;
+    try { sessionStorage.getItem(RECOVERY_KEY); } catch (e) { return; }
+    ['pointerdown', 'keydown', 'input'].forEach(function (name) {
+      document.addEventListener(name, function () { interacted = true; }, { capture: true, passive: true });
+    });
+    navigator.serviceWorker.ready.then(function () {
+      setTimeout(function () {
+        if (deferredPrompt || interacted || isInstalled()) return;
+        try {
+          if (sessionStorage.getItem(RECOVERY_KEY) === '1') return;
+          sessionStorage.setItem(RECOVERY_KEY, '1');
+        } catch (e) { return; }
+        location.reload();
+      }, 3000);
+    }).catch(function () {});
+  })();
 })();
 </script>
-<link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#e8a548">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>ScriptLoaderGenerator</title>
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
 <style>
-  :root{
-    --bg: #100e16;
-    --bg-2: #17141f;
-    --surface: #1c1826;
-    --surface-2: #221d2e;
-    --line: #2c2637;
-    --text: #ece8f5;
-    --muted: #8d84a3;
-    --muted-2: #635a78;
-    --accent: #e8a548;
-    --accent-dim: rgba(232,165,72,0.14);
-    --accent-soft: rgba(232,165,72,0.30);
-    --accent-ink: #1a1508;
-    --good: #6ec39a;
-    --good-soft: rgba(110,195,154,0.12);
-    --bad: #e0725f;
-    --bad-soft: rgba(224,114,95,0.12);
-    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
-    --sans: "Inter", "Segoe UI", Roboto, sans-serif;
+  :root {
+    --bg: #f1f3f8;
+    --surface: #ffffff;
+    --sunken: #f5f7fb;
+    --ink: #0c1424;
+    --ink-2: #3d4963;
+    --muted: #5b6781;
+    --line: #e1e5ee;
+    --line-2: #cbd2e0;
+    --accent: #1d3fbf;
+    --on-accent: #ffffff;
+    --accent-soft: #e9eefc;
+    --accent-ring: rgba(29, 63, 191, .24);
+    --accent-deep: #14297a;
+    --danger: #b42318;
+    --danger-soft: #fdecea;
+    --ok: #137a3a;
+    --warn: #8a5300;
+    --r-lg: 16px;
+    --r-md: 11px;
+    --font: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --bar-h: 60px;
+    --pad: 24px;
+    --ease-standard: cubic-bezier(.2, .8, .2, 1);
+    --ease-enter: cubic-bezier(.22, 1, .36, 1);
+    --motion-fast: 180ms;
+    --motion-normal: 240ms;
   }
-  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
-  html,body{height:100%; margin:0;}
-  body{
-    background:
-      radial-gradient(ellipse 700px 400px at 12% -10%, rgba(232,165,72,0.08), transparent 60%),
-      radial-gradient(ellipse 600px 500px at 100% 100%, rgba(120,100,200,0.06), transparent 55%),
-      var(--bg);
-    color:var(--text);
-    font-family:var(--sans);
-    display:flex;
-    flex-direction:column;
-    min-height:100vh;
-    min-height:100dvh;
-    padding-top:env(safe-area-inset-top,0px);
-    padding-bottom:env(safe-area-inset-bottom,0px);
-    padding-left:env(safe-area-inset-left,0px);
-    padding-right:env(safe-area-inset-right,0px);
+  *, *::before, *::after { box-sizing: border-box; }
+  * { margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--bar-h) + 16px); scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+  body {
+    font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--ink);
+    background: var(--bg); -webkit-font-smoothing: antialiased; min-height: 100vh; min-height: 100dvh; overflow-x: hidden;
+  }
+  button, input { font-family: inherit; font-size: inherit; color: inherit; }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; display: block; }
+
+  /* ---------- Bilah atas ---------- */
+  .bar {
+    position: sticky; top: 0; z-index: 40; background: rgba(255, 255, 255, .94);
+    -webkit-backdrop-filter: saturate(160%) blur(12px); backdrop-filter: saturate(160%) blur(12px);
+    border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top, 0px);
+  }
+  .bar-in { height: var(--bar-h); max-width: 1120px; margin: 0 auto; padding: 0 var(--pad); display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; margin-right: auto; }
+  .brand svg { width: 36px; height: 36px; display: block; flex-shrink: 0; }
+  .brand-n { font-weight: 800; font-size: 16px; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; }
+  .brand-s { font-size: 12.5px; color: var(--muted); line-height: 1.2; white-space: nowrap; margin-top: 1px; }
+  .privacy { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 10px; border-radius: 16px; background: var(--sunken); border: 1px solid var(--line); font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+  .privacy .i { width: 15px; height: 15px; color: var(--ok); }
+
+  /* ---------- Tombol ---------- */
+  .btn, .btn-line {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 46px; padding: 0 20px;
+    border-radius: var(--r-md); font-weight: 700; font-size: 14.5px; letter-spacing: -0.005em; white-space: nowrap; border: 1px solid transparent;
+    transition: background var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), transform var(--motion-fast) var(--ease-standard);
+  }
+  .btn { background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 0 rgba(255, 255, 255, .18) inset, 0 1px 2px rgba(13, 30, 100, .3); }
+  .btn:hover { background: #1a37a6; }
+  .btn:active, .btn-line:active { transform: translateY(1px) scale(.99); }
+  .btn.done { background: var(--ok); }
+  .btn-line { background: var(--surface); border-color: var(--line-2); color: var(--ink); }
+  .btn-line:hover { background: var(--sunken); border-color: #aeb8cd; }
+  .btn-line .i { color: var(--accent); }
+  .btn-sm { height: 38px; padding: 0 14px; font-size: 13.5px; }
+
+  /* ---------- Rangka ---------- */
+  .shell { max-width: 1120px; margin: 0 auto; padding: 28px var(--pad) 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
+  @media (min-width: 1000px) { .shell { grid-template-columns: minmax(0, 1fr) 328px; gap: 28px; padding-top: 36px; } }
+
+  /* Navigasi tab disembunyikan, perpindahan lewat tombol */
+  .side { display: none !important; }
+
+  /* ---------- Utama ---------- */
+  main { min-width: 0; }
+  .head { margin-bottom: 22px; }
+  .head h1 { font-size: 26px; line-height: 1.2; font-weight: 800; letter-spacing: -0.03em; text-wrap: balance; }
+  .head p { margin-top: 8px; color: var(--ink-2); max-width: 58ch; font-size: 15px; }
+  @media (min-width: 900px) { .head h1 { font-size: 32px; } }
+  .back-top { margin-bottom: 18px; padding-left: 12px; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 24px; }
+  .card + .card { margin-top: 16px; }
+  /* Halaman data: satu lembar dengan bagian bernomor */
+  #panel-data .card { border-radius: var(--r-lg); margin: 0; }
+  #panel-data .card + .card { border-top: 0; }
+  #panel-data .head + .card { border-radius: var(--r-lg) var(--r-lg) 0 0; }
+  #panel-data .card:last-of-type { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+  #panel-data { counter-reset: sec; }
+  .card-h { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.3; }
+  #panel-data .card-h::before {
+    counter-increment: sec; content: counter(sec); width: 28px; height: 28px; border-radius: 9px; background: var(--ink); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; flex-shrink: 0;
+  }
+  .card-p { color: var(--muted); font-size: 14px; margin: 4px 0 20px 40px; }
+  @media (max-width: 560px) { .card { padding: 20px 16px; } .card-p { margin-left: 0; } }
+
+  .grid2 { display: grid; grid-template-columns: 1fr; gap: 18px; }
+  @media (min-width: 760px) { .grid2 { grid-template-columns: 1fr 1fr; gap: 20px; } }
+  label.lb { display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px; color: var(--ink); }
+  .input {
+    width: 100%; height: 50px; padding: 0 14px; font-size: 16px; font-weight: 500; background: var(--surface); border: 1px solid var(--line-2);
+    border-radius: var(--r-md); outline: none; transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard);
+  }
+  .input::placeholder { color: #8c97b0; font-weight: 400; }
+  .input:hover { border-color: #aeb8cd; }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring); }
+
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .sw {
+    display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 8px; background: var(--surface);
+    border: 1px solid var(--line-2); border-radius: 19px; color: var(--ink-2); font-size: 13px; font-weight: 700;
+    transition: border-color var(--motion-fast) var(--ease-standard), background var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  }
+  .sw:hover { border-color: #aeb8cd; background: var(--sunken); }
+  .sw svg { width: 22px; height: 22px; display: block; flex-shrink: 0; }
+  .sw .tk { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+  .sw.active { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); box-shadow: 0 0 0 3px var(--accent-ring); }
+  .sw.active .tk { opacity: 1; }
+
+  /* Aksi bawah (menempel di ponsel) */
+  .actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 20px; }
+  .actions .btn { min-width: 240px; }
+  @media (max-width: 999px) {
+    /* Tetap di alur dokumen: bilah aksi tidak boleh menutupi teks/konten saat scroll. */
+    .actions {
+      position: static;
+      inset: auto;
+      z-index: auto;
+      margin: 20px 0 0;
+      padding: 0 0 calc(16px + env(safe-area-inset-bottom, 0px));
+      background: transparent;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-top: 0;
+    }
+    .actions .btn { width: 100%; min-width: 0; }
   }
 
-  /* subtle grid texture */
-  body::before{
-    content:"";
-    position:fixed; inset:0;
-    background-image:
-      linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
-    background-size:28px 28px;
-    pointer-events:none;
-    z-index:0;
+  /* Prompt */
+  .gate { text-align: center; padding: 40px 24px 36px; }
+  .gate-art { width: 64px; height: 64px; display: block; margin: 0 auto 16px; }
+  .gate-p { color: var(--ink-2); font-size: 14.5px; max-width: 44ch; margin: 8px auto 22px; }
+  .gate .card-h { justify-content: center; }
+  #promptView { padding: 0; }
+  .p-bar {
+    position: sticky; top: calc(var(--bar-h) + env(safe-area-inset-top, 0px)); z-index: 20; background: var(--surface);
+    border-radius: var(--r-lg) var(--r-lg) 0 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 10px; border-radius: 15px; background: var(--sunken); border: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; font-weight: 700; }
+  .chip .i { width: 14px; height: 14px; color: var(--accent); }
+  .promptbox {
+    margin: 16px; background: #0e1729; color: #dbe3f5; border-radius: 12px; padding: 20px 22px;
+    font-family: var(--mono); font-size: 13px; line-height: 1.85; white-space: pre-wrap; word-break: break-word;
+    max-height: min(64vh, 620px); overflow: auto;
+  }
+  .promptbox .k { color: #9db6ff; font-weight: 500; }
+  .promptbox .p { background: #f6d77a; color: #3d2a00; padding: 1px 6px; border-radius: 4px; font-weight: 500; }
+  .p-note { font-size: 13px; color: var(--muted); padding: 0 16px 16px; }
+  @media (max-width: 560px) {
+    .promptbox { margin: 12px; padding: 16px; font-size: 12.5px; }
+    .p-bar { padding: 12px; }
+    .p-bar .chips { display: none; }
+    .p-bar .btn { width: 100%; }
   }
 
-  .top{
-    padding:22px 20px 0;
-    flex-shrink:0;
-    position:relative;
-    z-index:5;
-    display:flex;
-    align-items:flex-start;
-    flex-wrap:wrap;
-    gap:12px;
+  /* ---------- Pratinjau ---------- */
+  .preview { display: none; }
+  @media (min-width: 1000px) { .preview { display: block; position: sticky; top: calc(var(--bar-h) + 36px); } }
+  .pv-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px 18px 18px; }
+  .pv-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .pv-t { font-weight: 800; font-size: 14px; letter-spacing: -0.01em; }
+  .pv-s { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .stage { background: radial-gradient(circle at 50% 45%, var(--accent-soft) 0%, rgba(233, 238, 252, 0) 70%); padding: 8px 0 4px; }
+  .stage svg { display: block; width: 100%; max-width: 224px; margin: 0 auto; height: auto; overflow: visible; }
+  .stage text { font-family: var(--font); }
+  .checks { list-style: none; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; display: grid; }
+  .checks li { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; }
+  .checks .ck-l { font-weight: 700; }
+  .checks .ck-v { color: var(--muted); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ck { width: 20px; height: 20px; display: block; }
+  .ck circle { fill: none; stroke: var(--line-2); stroke-width: 1.6; transition: fill .15s, stroke .15s; }
+  .ck path { fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .15s; }
+  .checks li.done .ck circle { fill: var(--accent); stroke: var(--accent); }
+  .checks li.done .ck path { opacity: 1; }
+  .preview .btn { width: 100%; margin-top: 12px; }
+
+  /* ---------- Toast premium (satu komponen) ---------- */
+  .toast {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px);
+    left: calc(12px + env(safe-area-inset-left, 0px)); right: calc(12px + env(safe-area-inset-right, 0px));
+    z-index: 200; display: flex; justify-content: center; pointer-events: none; visibility: hidden;
   }
-  .top .mark{
-    flex-shrink:0;
-    width:34px; height:34px;
-    border-radius:9px;
-    background:var(--surface);
-    border:1px solid var(--line);
-    display:flex; align-items:center; justify-content:center;
+  .toast.on { visibility: visible; }
+  .toast-card {
+    position: relative; overflow: hidden; width: 100%; max-width: 420px; display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px 15px 12px; background: var(--surface); color: var(--ink); font-family: var(--font);
+    border: 1px solid var(--line-2); border-radius: 18px; pointer-events: auto; touch-action: none; cursor: grab;
+    -webkit-user-select: none; user-select: none; will-change: transform, opacity;
+    box-shadow: 0 1px 0 rgba(255,255,255,.9) inset, 0 2px 6px rgba(12,20,36,.06), 0 12px 32px -8px rgba(12,20,36,.22), 0 28px 56px -24px rgba(29,63,191,.28);
   }
-  .top .mark svg{ width:18px; height:18px; }
-  .top h1{
-    margin:0 0 3px;
-    font-family:var(--mono);
-    font-size:16px;
-    font-weight:700;
-    letter-spacing:0.2px;
+  .toast-ic {
+    flex: 0 0 auto; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+    color: var(--on-accent); background: linear-gradient(145deg, var(--accent) 0%, var(--accent-deep) 100%);
   }
-  .top p{
-    margin:0;
-    font-size:12.5px;
-    color:var(--muted);
-    line-height:1.5;
+  .toast.err .toast-ic { background: linear-gradient(145deg, var(--danger) 0%, #7a1a12 100%); }
+  .toast-ic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .toast-tx { flex: 1 1 auto; min-width: 0; }
+  .toast-t { font-size: 14px; font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toast-s { margin-top: 2px; font-size: 12.5px; line-height: 1.3; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toast-s[hidden], .toast-act[hidden] { display: none; }
+  .toast-act {
+    position: relative; flex: 0 0 auto; min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; cursor: pointer;
+    background: var(--accent); color: var(--on-accent); font: 700 13px/1 var(--font);
+    transition: transform .16s ease, opacity .16s ease, box-shadow .16s ease;
+  }
+  .toast-act::after { content: ""; position: absolute; inset: -4px -2px; }
+  .toast-act:hover { box-shadow: 0 6px 14px -6px rgba(29,63,191,.5); }
+  .toast-act:active { transform: scale(.96); }
+  .toast-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(1); }
+  .toast.err .toast-bar { background: var(--danger); }
+
+  /* ---------- Penyempurnaan interaksi dan rendering ---------- */
+  button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 3px solid var(--accent-ring); outline-offset: 3px;
+  }
+  .card, .pv-card, .install, .toast-card { backface-visibility: hidden; }
+  .btn, .btn-line, .sw, .tab, .input { will-change: auto; }
+  ::selection { color: var(--ink); background: rgba(29, 63, 191, .16); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+  @media (max-width: 640px) {
+    :root { --pad: 16px; --bar-h: 56px; }
+    .privacy, .brand-s { display: none; }
+    .shell { padding-top: 20px; }
+    .head h1 { font-size: 24px; }
   }
 
-  /* tabs */
-  .tabs{
-    display:flex;
-    margin:20px 20px 0;
-    background:var(--surface);
-    border:1px solid var(--line);
-    border-radius:11px;
-    padding:4px;
-    gap:4px;
-    flex-shrink:0;
-    position:relative;
-    z-index:1;
+  /* ---------- Perlindungan teks dan area gulir ---------- */
+  html, body { min-width: 0; }
+  body { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  main, .shell, .card, #promptView { min-width: 0; }
+  .head h1, .head p, .card-h, .card-p, label, .inst-t, .inst-d {
+    overflow-wrap: anywhere;
+    word-break: normal;
   }
-  .tab-btn{
-    flex:1;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    gap:7px;
-    background:transparent;
-    border:none;
-    color:var(--muted);
-    font-family:var(--sans);
-    font-size:13px;
-    font-weight:600;
-    padding:10px 0;
-    border-radius:8px;
-    cursor:pointer;
-    transition:color .15s ease, background .15s ease;
+  .promptbox {
+    max-width: calc(100% - 32px);
+    max-height: min(72dvh, 720px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: max(22px, env(safe-area-inset-bottom, 0px));
+    scrollbar-gutter: stable;
   }
-  .tab-btn svg{ width:15px; height:15px; opacity:0.85; flex-shrink:0; }
-  .tab-btn.active{
-    color:var(--accent-ink);
-    background:var(--accent);
+  .promptbox, .promptbox * {
+    box-sizing: border-box;
   }
-  .tab-btn.active svg{ opacity:1; }
-
-  .panels{
-    flex:1;
-    min-height:0;
-    position:relative;
-    margin-top:16px;
-    z-index:1;
-  }
-  .panel{
-    position:absolute;
-    inset:0;
-    display:none;
-    flex-direction:column;
-    padding:4px 20px 24px;
-    overflow-y:auto;
-  }
-  .panel.active{ display:flex; }
-
-  label{
-    display:flex;
-    align-items:center;
-    gap:7px;
-    font-family:var(--mono);
-    font-size:11.5px;
-    font-weight:600;
-    color:var(--muted);
-    margin-bottom:10px;
-  }
-  label svg{ width:13px; height:13px; opacity:0.75; }
-
-  .field-wrap{ position:relative; }
-  textarea#urlInput{
-    width:100%;
-    min-height:112px;
-    background:var(--surface);
-    border:1px solid var(--line);
-    color:var(--text);
-    font-family:var(--mono);
-    font-size:13px;
-    padding:15px 16px;
-    border-radius:11px;
-    outline:none;
-    resize:vertical;
-    white-space:pre-wrap;
-    word-break:break-all;
-    overflow-wrap:anywhere;
-    line-height:1.6;
-    transition:border-color .15s ease;
-  }
-  textarea#urlInput:focus{ border-color:var(--accent); }
-
-  .hint{
-    display:flex;
-    gap:8px;
-    font-size:12px;
-    color:var(--muted);
-    margin-top:12px;
-    line-height:1.55;
-  }
-  .hint svg{ width:14px; height:14px; flex-shrink:0; margin-top:1px; color:var(--muted-2); }
-
-  .code-box{
-    margin-top:16px;
-    background:var(--bg-2);
-    border:1px solid var(--line);
-    border-radius:11px;
-    padding:0;
-    font-family:var(--mono);
-    font-size:12.6px;
-    color:#cdc6df;
-    line-height:1.7;
-    overflow:hidden;
-  }
-  .code-box .code-bar{
-    display:flex;
-    align-items:center;
-    gap:6px;
-    padding:9px 14px;
-    border-bottom:1px solid var(--line);
-    background:var(--surface);
-  }
-  .code-box .code-bar span.dot{ width:7px; height:7px; border-radius:50%; background:var(--line); }
-  .code-box .code-bar .label{
-    margin-left:6px;
-    font-size:10.5px;
-    color:var(--muted-2);
-    letter-spacing:0.3px;
-  }
-  .code-box .code-body{
-    padding:16px;
-    white-space:pre-wrap;
-    word-break:break-all;
-  }
-  .code-box .kw{ color:#c99cff; }
-  .code-box .fn{ color:var(--accent); }
-  .code-box .str{ color:var(--good); }
-
-  .row{ display:flex; gap:10px; margin-top:16px; }
-  button.action{
-    flex:1;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    gap:8px;
-    background:var(--accent);
-    color:var(--accent-ink);
-    border:none;
-    font-family:var(--sans);
-    font-weight:700;
-    font-size:13.5px;
-    padding:14px 14px;
-    border-radius:11px;
-    cursor:pointer;
-    transition:filter .15s ease, transform .1s ease;
-  }
-  button.action svg{ width:15px; height:15px; }
-  button.action:hover{ filter:brightness(1.08); }
-  button.action:active{ transform:scale(0.97); }
-  button.action.secondary{
-    background:var(--surface);
-    color:var(--text);
-    border:1px solid var(--line);
+  .p-bar { scroll-margin-top: calc(var(--bar-h) + env(safe-area-inset-top, 0px) + 12px); }
+  button, .btn, .btn-line { max-width: 100%; }
+  @media (max-width: 560px) {
+    .shell { padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
+    .promptbox {
+      width: auto;
+      max-width: none;
+      margin: 12px;
+      padding: 16px 14px calc(20px + env(safe-area-inset-bottom, 0px));
+      font-size: 12.5px;
+      line-height: 1.9;
+      overflow-wrap: anywhere;
+    }
+    .actions { margin-top: 18px; }
   }
 
-  .status{
-    display:flex;
-    align-items:center;
-    gap:7px;
-    margin-top:12px;
-    font-size:12px;
-    min-height:16px;
-    font-weight:600;
+
+
+  /* Tombol Download (Install PWA): satu ketukan, tanpa menu. */
+  .dl-btn {
+    position: relative; flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; padding: 0;
+    border: 1px solid var(--line-2); border-radius: 14px; color: var(--ink); cursor: pointer;
+    background: linear-gradient(180deg, #ffffff 0%, var(--sunken) 100%);
+    box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 1px 2px rgba(12,20,36,.07);
+    transition: transform .16s ease, opacity .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease;
   }
-  .status svg{ width:14px; height:14px; flex-shrink:0; display:none; }
-  .status.ok{ color:var(--good); }
-  .status.ok svg.icon-ok{ display:block; }
-  .status.err{ color:var(--bad); }
-  .status.err svg.icon-err{ display:block; }
-
-  .kv{
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    padding:13px 0;
-    border-bottom:1px solid var(--line);
-    font-size:12.5px;
+  .dl-btn[hidden] { display: none !important; }
+  .dl-btn svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .dl-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); box-shadow: 0 1px 0 rgba(255,255,255,.95) inset, 0 6px 16px -6px rgba(29,63,191,.35); }
+  .dl-btn:active:not(:disabled) { transform: scale(.96); }
+  .dl-btn:focus-visible { outline: 3px solid var(--accent-ring); outline-offset: 2px; }
+  .dl-btn.ready { color: var(--accent); border-color: var(--accent-ring); }
+  .dl-btn:disabled { cursor: progress; opacity: .6; }
+  @media (max-width: 520px) {
+    .bar-in { gap: 10px; }
+    .brand { min-width: 0; }
+    .brand-s { max-width: 210px; }
+    .privacy { display: none; }
   }
-  .kv:last-child{ border-bottom:none; }
-  .kv span.k{ color:var(--muted); display:flex; align-items:center; gap:7px; }
-  .kv span.k svg{ width:13px; height:13px; opacity:0.7; }
-  .kv span.v{ font-family:var(--mono); color:var(--text); font-size:12px; }
+  @media (prefers-reduced-motion: reduce) { .dl-btn { transition: none; } }
 
-  .badge{
-    display:inline-flex;
-    align-items:center;
-    gap:5px;
-    font-size:11px;
-    font-weight:700;
-    padding:4px 10px;
-    border-radius:999px;
-    background:var(--good-soft);
-    color:var(--good);
-  }
-  .badge svg{ width:11px; height:11px; }
-
-  .kv-block{
-    margin-top:22px;
-    background:var(--surface);
-    border:1px solid var(--line);
-    border-radius:11px;
-    padding:2px 16px;
-  }
-
-  .top .top-text{ flex:1 1 0; min-width:0; }
-
-  #clipboardHelper{
-    position:fixed;
-    top:-1000px;
-    left:-1000px;
-    opacity:0;
-  }
-
-  .dl{flex:0 0 auto;align-self:center;position:relative;width:44px;height:44px;margin:-4px 0;display:flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,var(--surface-2),var(--surface));color:var(--text);cursor:pointer;transition:transform .16s,opacity .16s,border-color .16s,box-shadow .16s}
-  .dl svg{width:21px;height:21px}
-  .dl.ready{color:var(--accent)}
-  .dl:hover{border-color:var(--accent);color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.28)}
-  .dl:active{transform:scale(.96)}
-  .dl:focus-visible,.toast button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-  .dl:disabled{opacity:.6}
-  [hidden]{display:none!important}
-  .toast{position:fixed;z-index:50;top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;margin:auto;width:min(420px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:12px 12px 15px;border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:0 2px 6px rgba(0,0,0,.3),0 18px 40px rgba(0,0,0,.4);overflow:hidden;touch-action:none;user-select:none}
-  .toast .ic{flex:0 0 40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,var(--accent-soft),var(--accent-dim));color:var(--accent)}
-  .toast .ic svg{width:20px;height:20px}
-  .toast .tx{flex:1;min-width:0}
-  .toast b,.toast small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .toast b{font-size:13.5px}
-  .toast small{font-size:11.5px;color:var(--muted);margin-top:2px}
-  .toast button{flex:0 0 auto;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:700 13px var(--sans);cursor:pointer}
-  .toast .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent);transform-origin:left}
-  .toast .ic.ok{border-radius:50%;background:var(--accent);color:var(--accent-ink)}
-  #appTop:focus{outline:none}
 </style>
 </head>
 <body>
 
-<div class="top" id="appTop" tabindex="-1">
-  <div class="mark">
-    <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <polyline points="4 17 10 11 4 5"></polyline>
-      <line x1="12" y1="19" x2="20" y2="19"></line>
-    </svg>
-  </div>
-  <div class="top-text">
-    <h1>Script Loader Generator</h1>
-    <p>Kelola dan tampilkan script loadstring kamu dengan rapi.</p>
-  </div>
-  <button type="button" class="dl" id="dlBtn" aria-label="Install aplikasi" title="Install aplikasi" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></button>
-</div>
-
-<div class="tabs">
-  <button class="tab-btn active" data-tab="editor">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
-    Editor
-  </button>
-  <button class="tab-btn" data-tab="output">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
-    Output
-  </button>
-</div>
-
-<div class="panels">
-  <!-- TAB 1: EDITOR -->
-  <div class="panel active" id="tab-editor">
-    <label for="urlInput">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-      URL Script (.lua)
-    </label>
-    <div class="field-wrap">
-      <textarea id="urlInput" spellcheck="false" autocomplete="off" autocapitalize="off" rows="4"></textarea>
+<header class="bar">
+  <div class="bar-in">
+    <div class="brand">
+      <svg viewBox="0 0 34 34" aria-hidden="true">
+        <rect width="34" height="34" rx="9" style="fill:var(--accent)"/>
+        <rect x="11" y="6.5" width="12" height="21" rx="3.2" fill="none" stroke-width="2" style="stroke:var(--on-accent)"/>
+        <path d="M17 12v6.5M14 15.8l3 3 3-3" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--on-accent)"/>
+        <path d="M15.2 23.6h3.6" fill="none" stroke-width="2" stroke-linecap="round" style="stroke:var(--on-accent)"/>
+      </svg>
+      <div>
+        <div class="brand-n">Prompt PWA Studio</div>
+        <div class="brand-s">Ubah website menjadi aplikasi yang bisa diinstal</div>
+      </div>
     </div>
-    <div class="hint">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-      <span>Ganti nilai di atas dengan URL raw script lain kapan pun. Bagian ini satu-satunya yang bisa diedit — struktur loadstring lainnya tetap terkunci.</span>
+    <div class="privacy">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      Diproses di perangkat Anda
     </div>
+    <button type="button" class="dl-btn" id="appInstallBtn" aria-label="Install aplikasi" title="Install aplikasi">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+    </button>
+  </div>
+</header>
 
-    <div class="row">
-      <button class="action" id="applyBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-        Terapkan &amp; Lihat Output
+<div class="shell">
+
+  <!-- Navigasi -->
+  <aside class="side">
+    <div class="tabs" role="tablist" aria-label="Langkah">
+      <button type="button" class="tab" role="tab" id="tab-data" aria-controls="panel-data" aria-selected="true" data-tab="data">
+        <span class="t-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg></span>
+        <span class="t-tx"><span class="t-l">Identitas</span><span class="t-d">Nama dan warna aplikasi</span></span>
       </button>
-      <button class="action secondary" id="resetBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
-        Reset
+      <button type="button" class="tab" role="tab" id="tab-prompt" aria-controls="panel-prompt" aria-selected="false" tabindex="-1" data-tab="prompt">
+        <span class="t-ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6"/><path d="M9 17h4"/></svg></span>
+        <span class="t-tx"><span class="t-l">Prompt</span><span class="t-d">Teks siap salin untuk AI</span></span>
       </button>
     </div>
-    <div class="status" id="editorStatus">
-      <svg class="icon-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-      <svg class="icon-err" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-      <span id="editorStatusText"></span>
-    </div>
-  </div>
+  </aside>
 
-  <!-- TAB 2: OUTPUT -->
-  <div class="panel" id="tab-output">
-    <label>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
-      Hasil Script
-    </label>
-    <div class="code-box">
-      <div class="code-bar">
-        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-        <span class="label">script.lua</span>
+  <!-- Konten -->
+  <main>
+
+    <!-- DATA DAN KODE -->
+    <div id="panel-data" role="tabpanel" aria-labelledby="tab-data">
+
+      <section class="card">
+        <h2 class="card-h">Identitas aplikasi</h2>
+        <p class="card-p">Isi nama dan pilih warna tema. Pratinjau ponsel ikut berubah.</p>
+        <div class="grid2">
+          <div>
+            <label class="lb" for="appName">Nama aplikasi</label>
+            <input class="input" type="text" id="appName" placeholder="Contoh: Toko Saya" autocomplete="off" maxlength="40">
+          </div>
+          <div>
+            <label class="lb" for="themeName">Warna tema</label>
+            <input class="input" type="text" id="themeName" placeholder="Contoh: pink, biru, hijau" autocomplete="off" maxlength="30">
+          </div>
+        </div>
+        <div class="swatches" id="swatches" role="group" aria-label="Pilihan warna cepat"></div>
+      </section>
+
+      <div class="actions">
+        <span></span>
+        <button type="button" class="btn" id="viewCopy" data-go="prompt">
+          Lihat dan salin prompt
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+        </button>
       </div>
-      <div class="code-body" id="codeBox"></div>
     </div>
 
-    <div class="row">
-      <button class="action" id="copyBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-        Salin Script
+    <!-- PROMPT -->
+    <div id="panel-prompt" role="tabpanel" aria-labelledby="tab-prompt" hidden>
+      <button type="button" class="btn-line btn-sm back-top" data-go="data">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg>
+        Kembali
+      </button>
+      <section class="card gate" id="promptGate">
+        <svg class="gate-art" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="12" y="8" width="40" height="48" rx="8" fill="none" stroke-width="2.4" style="stroke:var(--line-2)"/>
+          <path d="M22 22h20M22 31h20M22 40h11" fill="none" stroke-width="2.4" stroke-linecap="round" style="stroke:var(--line-2)"/>
+          <circle cx="46" cy="46" r="12" style="fill:var(--accent-soft)"/>
+          <rect x="41" y="43" width="10" height="8" rx="2" fill="none" stroke-width="2" style="stroke:var(--accent)"/>
+          <path d="M43 43v-2a3 3 0 0 1 6 0v2" fill="none" stroke-width="2" stroke-linecap="round" style="stroke:var(--accent)"/>
+        </svg>
+        <h2 class="card-h">Prompt belum dibuka</h2>
+        <p class="gate-p">Prompt baru tampil setelah Anda menekan tombol di bawah. Saat dibuka, seluruh isinya otomatis tersalin ke papan klip.</p>
+        <button type="button" class="btn" id="gateBtn">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          Lihat dan salin prompt
+        </button>
+      </section>
+      <section class="card" id="promptView" hidden>
+        <div class="p-bar">
+          <div class="chips">
+            <span class="chip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg><span id="chChars">0 karakter</span></span>
+          </div>
+          <button type="button" class="btn copy-btn">
+            <svg class="i copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+            <span class="copy-label">Salin prompt</span>
+          </button>
+        </div>
+        <div class="promptbox" id="output" tabindex="0" aria-label="Isi prompt"></div>
+        <p class="p-note" id="footNote"></p>
+      </section>
+    </div>
+
+  </main>
+
+  <!-- Pratinjau -->
+  <aside class="preview" aria-label="Pratinjau">
+    <div class="pv-card">
+      <div class="pv-h">
+        <span class="pv-t">Pratinjau di ponsel</span>
+        <span class="pv-s" id="pv-s">0 dari 2 siap</span>
+      </div>
+      <div class="stage">
+        <svg id="phone" viewBox="0 0 260 520" role="img" aria-label="Pratinjau layar utama ponsel dengan ikon aplikasi dan dialog install">
+          <defs>
+            <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+              <stop id="ph-g1" offset="0" stop-color="#e8edfb"/>
+              <stop id="ph-g2" offset="1" stop-color="#c7d3f5"/>
+            </linearGradient>
+            <filter id="sh" x="-25%" y="-25%" width="150%" height="160%">
+              <feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#0d1526" flood-opacity=".22"/>
+            </filter>
+            <clipPath id="screen"><rect x="14" y="14" width="232" height="492" rx="31"/></clipPath>
+          </defs>
+          <rect x="4" y="4" width="252" height="512" rx="42" fill="#0d1526"/>
+          <rect x="14" y="14" width="232" height="492" rx="31" fill="url(#wall)"/>
+          <g clip-path="url(#screen)">
+            <text x="36" y="38" font-size="11" font-weight="700" fill="#0d1526">09.41</text>
+            <rect x="204" y="29.5" width="19" height="9.5" rx="2.8" fill="none" stroke="#0d1526" stroke-width="1.2"/>
+            <rect x="206" y="31.5" width="12" height="5.5" rx="1.4" fill="#0d1526"/>
+            <g id="ph-grid"></g>
+            <rect id="ph-icon" x="81" y="146" width="40" height="40" rx="11" fill="#1d3fbf"/>
+            <text id="ph-icon-t" x="101" y="166.5" font-size="15" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#fff">A</text>
+            <text id="ph-label" x="101" y="199" font-size="9" font-weight="700" text-anchor="middle" fill="#0d1526">Aplikasi</text>
+
+            <g filter="url(#sh)">
+              <rect x="22" y="322" width="216" height="164" rx="24" fill="#ffffff"/>
+            </g>
+            <rect id="ph-sicon" x="40" y="340" width="40" height="40" rx="11" fill="#1d3fbf"/>
+            <text id="ph-sicon-t" x="60" y="360.5" font-size="15" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#fff">A</text>
+            <text id="ph-title" x="92" y="356" font-size="12.5" font-weight="700" fill="#0d1526">Install aplikasi?</text>
+            <text x="92" y="371" font-size="9.5" fill="#606c86">Dibuka tanpa bilah alamat</text>
+            <rect x="40" y="398" width="180" height="1" fill="#dde2ec"/>
+            <rect x="40" y="414" width="84" height="38" rx="19" fill="none" stroke="#c6cedd" stroke-width="1.2"/>
+            <text x="82" y="433.5" font-size="11.5" font-weight="600" text-anchor="middle" dominant-baseline="middle" fill="#44506a">Batal</text>
+            <rect id="ph-install" x="132" y="414" width="88" height="38" rx="19" fill="#1d3fbf"/>
+            <text id="ph-install-t" x="176" y="433.5" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="#fff">Install</text>
+            <rect x="95" y="494" width="70" height="4" rx="2" fill="#0d1526" fill-opacity=".55"/>
+          </g>
+          <rect x="100" y="24" width="60" height="18" rx="9" fill="#0d1526"/>
+        </svg>
+      </div>
+
+      <ul class="checks" aria-label="Kelengkapan data">
+        <li id="ck-name"><svg class="ck" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><path d="M6 10.4l2.7 2.7L14 7.6"/></svg><span class="ck-l">Nama aplikasi</span><span class="ck-v" id="ckv-name"></span></li>
+        <li id="ck-color"><svg class="ck" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5"/><path d="M6 10.4l2.7 2.7L14 7.6"/></svg><span class="ck-l">Warna tema</span><span class="ck-v" id="ckv-color"></span></li>
+      </ul>
+
+      <button type="button" class="btn copy-btn">
+        <svg class="i copy-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        <span class="copy-label">Salin prompt</span>
       </button>
     </div>
-    <div class="status" id="copyStatus">
-      <svg class="icon-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-      <svg class="icon-err" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-      <span id="copyStatusText"></span>
-    </div>
+  </aside>
+</div>
 
-    <div class="kv-block">
-      <div class="kv">
-        <span class="k">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-          Format
-        </span>
-        <span class="v">loadstring(...)</span>
-      </div>
-      <div class="kv">
-        <span class="k">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-          Sumber
-        </span>
-        <span class="v" id="sourceHost">-</span>
-      </div>
-      <div class="kv">
-        <span class="k">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-          Status
-        </span>
-        <span class="badge">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
-          Siap digunakan
-        </span>
-      </div>
+<div class="toast" id="toast">
+  <div class="toast-card" id="toastCard" role="status" aria-live="polite" aria-atomic="true">
+    <span class="toast-ic" id="toastIcon" aria-hidden="true"></span>
+    <div class="toast-tx">
+      <div class="toast-t" id="toastTitle"></div>
+      <div class="toast-s" id="toastSub" hidden></div>
     </div>
+    <button type="button" class="toast-act" id="toastAct" hidden></button>
+    <span class="toast-bar" id="toastBar" aria-hidden="true"></span>
   </div>
 </div>
 
-<textarea id="clipboardHelper" readonly></textarea>
 
 <script>
-  const DEFAULT_URL = "";
-  const urlInput        = document.getElementById('urlInput');
-  const codeBox         = document.getElementById('codeBox');
-  const editorStatus    = document.getElementById('editorStatus');
-  const editorStatusText= document.getElementById('editorStatusText');
-  const copyStatus      = document.getElementById('copyStatus');
-  const copyStatusText  = document.getElementById('copyStatusText');
-  const sourceHost      = document.getElementById('sourceHost');
-  const tabBtns         = document.querySelectorAll('.tab-btn');
-  const panels          = document.querySelectorAll('.panel');
-  const clipHelper      = document.getElementById('clipboardHelper');
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var root = document.documentElement;
 
-  function escapeHtml(str){
-    return str.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  /* ---------- Warna ---------- */
+  var DEFAULT = '#1D3FBF';
+  var COLORS = [
+    { n: 'Biru',   c: '#1D4ED8' },
+    { n: 'Pink',   c: '#DB2777' },
+    { n: 'Hijau',  c: '#16A34A' },
+    { n: 'Ungu',   c: '#7C3AED' },
+    { n: 'Oranye', c: '#EA580C' },
+    { n: 'Merah',  c: '#DC2626' }
+  ];
+  var EXTRA = { kuning: '#CA8A04', hitam: '#111827', abu: '#64748B', 'abu-abu': '#64748B', coklat: '#92400E', cokelat: '#92400E', tosca: '#0D9488', putih: '#94A3B8' };
+
+  function rgb(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
+  function toHex(a) { return '#' + a.map(function (v) { v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? '0' : '') + v.toString(16); }).join(''); }
+  function mix(a, b, t) { var x = rgb(a), y = rgb(b); return toHex([x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t]); }
+  function lum(h) {
+    var c = rgb(h).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   }
-
-  function buildScript(url){
-    return `loadstring(game:HttpGet("${url}"))()`;
+  function onColor(h) {
+    var L = lum(h);
+    var cw = 1.05 / (L + 0.05), cd = (L + 0.05) / (lum('#0d1526') + 0.05);
+    return cw >= cd ? '#ffffff' : '#0d1526';
   }
+  function lookup(name) {
+    var k = (name || '').trim().toLowerCase();
+    if (!k) return null;
+    for (var i = 0; i < COLORS.length; i++) if (COLORS[i].n.toLowerCase() === k) return COLORS[i].c;
+    return EXTRA[k] || null;
+  }
+  function initials(name) {
+    var w = name.trim().split(/\s+/).filter(Boolean);
+    if (!w.length) return 'A';
+    return (w.length === 1 ? w[0].slice(0, 2) : w[0][0] + w[1][0]).toUpperCase();
+  }
+  function trunc(s, n) { return s.length > n ? s.slice(0, n - 1).replace(/\s+$/, '') + '...' : s; }
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-  function renderCode(url){
-    const safe = escapeHtml(url);
-    codeBox.innerHTML =
-      `<span class="fn">loadstring</span>(<span class="kw">game</span>:<span class="fn">HttpGet</span>(<span class="str">"${safe}"</span>))()`;
-    try{
-      sourceHost.textContent = new URL(url).hostname || "-";
-    }catch(e){
-      sourceHost.textContent = "URL tidak valid";
+  /* ---------- Ponsel ---------- */
+  var NS = 'http://www.w3.org/2000/svg';
+  function buildGrid() {
+    var g = $('ph-grid');
+    for (var r = 0; r < 3; r++) {
+      for (var c = 0; c < 4; c++) {
+        if (r === 1 && c === 1) continue;
+        var x = 23 + c * 58, y = 70 + r * 76;
+        var a = document.createElementNS(NS, 'rect');
+        a.setAttribute('x', x); a.setAttribute('y', y); a.setAttribute('width', 40); a.setAttribute('height', 40);
+        a.setAttribute('rx', 11); a.setAttribute('fill', '#ffffff'); a.setAttribute('fill-opacity', '.74');
+        g.appendChild(a);
+        var b = document.createElementNS(NS, 'rect');
+        b.setAttribute('x', x + 7); b.setAttribute('y', y + 48); b.setAttribute('width', 26); b.setAttribute('height', 4);
+        b.setAttribute('rx', 2); b.setAttribute('fill', '#0d1526'); b.setAttribute('fill-opacity', '.16');
+        g.appendChild(b);
+      }
     }
   }
-
-  function switchTab(name){
-    tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-    panels.forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  function updatePhone(name, hex, fg) {
+    $('ph-g1').setAttribute('stop-color', mix(hex, '#ffffff', 0.88));
+    $('ph-g2').setAttribute('stop-color', mix(hex, '#ffffff', 0.64));
+    ['ph-icon', 'ph-sicon', 'ph-install'].forEach(function (id) { $(id).setAttribute('fill', hex); });
+    ['ph-icon-t', 'ph-sicon-t', 'ph-install-t'].forEach(function (id) { $(id).setAttribute('fill', fg); });
+    var ini = initials(name);
+    $('ph-icon-t').textContent = ini; $('ph-sicon-t').textContent = ini;
+    $('ph-label').textContent = trunc(name || 'Aplikasi', 11);
+    $('ph-title').textContent = name ? 'Install ' + trunc(name, 12) + '?' : 'Install aplikasi?';
   }
 
-  tabBtns.forEach(btn=>{
-    btn.addEventListener('click', ()=> switchTab(btn.dataset.tab));
-  });
-
-  document.getElementById('applyBtn').addEventListener('click', ()=>{
-    const val = urlInput.value.trim();
-    editorStatus.className = 'status';
-    if(!val){
-      editorStatus.classList.add('err');
-      editorStatusText.textContent = 'URL tidak boleh kosong.';
-      return;
-    }
-    renderCode(val);
-    editorStatus.classList.add('ok');
-    editorStatusText.textContent = 'Diterapkan. Membuka tab Output...';
-    switchTab('output');
-  });
-
-  document.getElementById('resetBtn').addEventListener('click', ()=>{
-    urlInput.value = DEFAULT_URL;
-    editorStatus.className = 'status ok';
-    editorStatusText.textContent = 'URL dikembalikan ke default.';
-    renderCode(DEFAULT_URL);
-  });
-
-  async function copyText(text){
-    if(navigator.clipboard && window.isSecureContext){
-      try{
-        await navigator.clipboard.writeText(text);
-        return true;
-      }catch(e){ /* lanjut ke fallback */ }
-    }
-    try{
-      clipHelper.value = text;
-      clipHelper.style.top = '0px';
-      clipHelper.style.left = '0px';
-      clipHelper.focus();
-      clipHelper.select();
-      clipHelper.setSelectionRange(0, text.length);
-      const ok = document.execCommand('copy');
-      clipHelper.style.top = '-1000px';
-      clipHelper.style.left = '-1000px';
-      if(ok) return true;
-    }catch(e){ /* lanjut */ }
-    return false;
-  }
-
-  document.getElementById('copyBtn').addEventListener('click', async ()=>{
-    const script = buildScript(urlInput.value.trim() || DEFAULT_URL);
-    const success = await copyText(script);
-    copyStatus.className = 'status';
-    if(success){
-      copyStatus.classList.add('ok');
-      copyStatusText.textContent = 'Script berhasil disalin ke clipboard.';
-    }else{
-      copyStatus.classList.add('err');
-      copyStatusText.textContent = 'Gagal menyalin otomatis. Tekan lama pada kotak kode di atas lalu pilih "Salin".';
-    }
-  });
-
-  // init
-  renderCode(DEFAULT_URL);
-
-</script>
-<div class="toast" id="toast" role="status" aria-live="polite" hidden>
-  <span class="ic"><svg class="i-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><svg class="i-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="m5.5 12.5 4.2 4.2 8.8-9.2"/></svg></span><span class="tx"><b></b><small></small></span>
-  <button type="button">Install</button><i class="bar"></i>
-</div>
-<script>
-(function(){
-  var P=window.PWAInstall,$=function(i){return document.getElementById(i)};
-  var btn=$('dlBtn'),toast=$('toast'),act=toast.querySelector('button'),bar=toast.querySelector('.bar');
-  var title=toast.querySelector('b'),sub=toast.querySelector('small'),ic=toast.querySelector('.ic');
-  var icDl=ic.querySelector('.i-dl'),icOk=ic.querySelector('.i-ok');
-  var still=matchMedia('(prefers-reduced-motion: reduce)');
-  var timer=0,anims=[],drag=null,tapped=0,touched=false,start=Date.now();
-  var SEEN='pwa-install-toast-seen',ANN='pwa-installed-announced';
-  var TEXT={'new':['Aplikasi berhasil diinstal','Buka dari layar utama perangkat Anda'],'existing':['Aplikasi berhasil terpasang','Aplikasi sudah ada di perangkat Anda']};
-  var annDone=false,existTimer=0,poll=0,pending=false,waitVisible=null;
-  var ua=navigator.userAgent;
-  var ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-  var inApp=/Android/.test(ua)&&(/; wv\)|GSA\//.test(ua)||document.referrer.indexOf('android-app://com.google.android.googlequicksearchbox')===0);
-  var supported='onbeforeinstallprompt' in window;
-
-  /* ---------- Toast tunggal ---------- */
-  function stop(){clearTimeout(timer);anims.forEach(function(a){a.cancel()});anims=[];drag=null;toast.style.transform=toast.style.opacity=''}
-  function hide(x,y){
-    clearTimeout(timer);drag=null;
-    if(x===undefined||still.matches){stop();toast.hidden=true;return}
-    var a=toast.animate([{transform:toast.style.transform||'none',opacity:toast.style.opacity||1},{transform:'translate3d('+x+'px,'+y+'px,0)',opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
-    anims.push(a);a.onfinish=function(){stop();toast.hidden=true};
-  }
-  function showToast(t,s,action,error,ok){
-    stop();title.textContent=t;sub.textContent=s||'';sub.hidden=!s;act.hidden=!action;
-    icDl.hidden=!!ok;icOk.hidden=!ok;ic.classList.toggle('ok',!!ok);
-    toast.setAttribute('role',error?'alert':'status');toast.hidden=false;
-    if(!still.matches)anims.push(toast.animate([{transform:'translateY(-12px)',opacity:0},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'}));
-    anims.push(bar.animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:2000,easing:'linear',fill:'forwards'}));
-    timer=setTimeout(function(){hide(0,-80)},2000);
-  }
-  function afterRender(fn){requestAnimationFrame(function(){requestAnimationFrame(fn)})}
-
-  /* ---------- Render tombol Download (satu fungsi untuk semua pemicu) ---------- */
-  function render(){
-    var gone=P.isInstalled();
-    if(gone&&document.activeElement===btn)$('appTop').focus();
-    btn.hidden=gone;btn.disabled=P.busy;
-    btn.classList.toggle('ready',!!P.prompt);
-    var label=P.busy?'Memasang aplikasi':'Install aplikasi';
-    btn.setAttribute('aria-label',label);btn.title=label;btn.setAttribute('aria-busy',String(P.busy));
-  }
-
-  /* ---------- Notifikasi berhasil terpasang (satu-satunya jalur) ---------- */
-  function announceInstalled(kind){
-    var tx=TEXT[kind];
-    if(!tx||annDone)return;
-    if(kind==='existing'&&(P.get(ANN)==='1'||P.prompt||P.standalone()))return;
-    annDone=true;P.set(ANN,'1');
-    if(kind==='new'){P.installed=true;P.mark(true)}
-    render();
-    var go=function(){afterRender(function(){
-      if(kind==='existing'&&P.prompt)return;
-      showToast(tx[0],tx[1],false,false,true);
-    })};
-    if(document.visibilityState==='visible')go();else waitVisible=go;
-  }
-  function scheduleExisting(){
-    if(existTimer||annDone||P.prompt||P.standalone()||P.get(ANN)==='1')return;
-    if(!(P.related||P.get('pwa-installed')==='1'))return;
-    existTimer=setTimeout(function(){
-      existTimer=0;
-      if(P.prompt||P.standalone()||!(P.related||P.get('pwa-installed')==='1'))return;
-      announceInstalled('existing');
-    },1500);
-  }
-
-  /* ---------- Konfirmasi pemasangan setelah userChoice accepted ---------- */
-  function endPending(){
-    clearInterval(poll);poll=0;
-    if(!pending)return;
-    pending=false;P.busy=false;render();
-  }
-  function confirmed(){
-    if(!pending)return;
-    endPending();announceInstalled('new');
-  }
-  function confirmLater(){
-    var n=0;clearInterval(poll);
-    poll=setInterval(function(){
-      n++;
-      if(P.standalone()){confirmed();return}
-      try{
-        if(navigator.getInstalledRelatedApps){
-          navigator.getInstalledRelatedApps().then(function(l){if(l&&l.length>0)confirmed()}).catch(function(){/* API gagal: pengecekan berikutnya tetap berjalan */});
-        }
-      }catch(e){/* API tidak dapat dipanggil: abaikan */}
-      if(n>=15)endPending();
-    },2000);
-  }
-
-  function check(){
-    render();scheduleExisting();
-    if(!navigator.getInstalledRelatedApps)return;
-    try{
-      navigator.getInstalledRelatedApps().then(function(l){
-        P.related=!!l&&l.length>0&&!P.prompt;render();scheduleExisting();
-      }).catch(function(){/* API tidak tersedia di konteks ini: lapisan lain tetap dipakai */});
-    }catch(e){/* tidak didukung */}
-  }
-
-  /* ---------- Install ---------- */
-  async function install(){
-    if(P.busy)return;
-    render();
-    if(P.isInstalled())return;
-    var ev=P.prompt;
-    if(ev){
-      P.prompt=null;P.busy=true;render();hide();
-      try{
-        ev.prompt();
-        var c=await ev.userChoice;
-        if(c.outcome==='accepted'){pending=true;showToast('Memasang aplikasi');confirmLater();return}
-        showToast('Instalasi dibatalkan');
-      }catch(e){console.warn('Prompt gagal:',e.message);showToast('Instalasi gagal','Coba lagi nanti',false,true)}
-      P.busy=false;render();return;
-    }
-    if(ios){showToast('Pasang di perangkat ini','Ketuk Bagikan, lalu Tambah ke Layar Utama');return}
-    if(inApp){
-      showToast('Membuka di Chrome');
-      location.href='intent://'+location.host+location.pathname+location.search+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(location.href.split('#')[0])+';end';
-      return;
-    }
-    tapped=Date.now();
-    if(Date.now()-start<=8000||supported)showToast('Menyiapkan pemasangan','Ketuk tombol Download lagi sebentar lagi');
-    else showToast('Install belum tersedia di browser ini','',false,true);
-  }
-
-  /* ---------- Toast ajakan: tepat satu kali seumur perangkat ---------- */
-  function invite(){
-    if(P.get(SEEN)==='1'||annDone||pending||P.busy||P.isInstalled()||(!P.prompt&&!ios))return;
-    afterRender(function(){
-      if(P.get(SEEN)==='1'||annDone||pending||P.busy||document.visibilityState!=='visible'||P.isInstalled()||(!P.prompt&&!ios))return;
-      P.set(SEEN,'1');
-      showToast('Pasang aplikasi ini',ios?'Ketuk Bagikan, lalu Tambah ke Layar Utama':'',!ios);
+  /* ---------- Tab ---------- */
+  var TABS = ['data', 'prompt'];
+  function setTab(name, focus) {
+    TABS.forEach(function (t) {
+      var sel = t === name, b = $('tab-' + t);
+      b.setAttribute('aria-selected', sel ? 'true' : 'false');
+      b.tabIndex = sel ? 0 : -1;
+      $('panel-' + t).hidden = !sel;
+      if (sel && focus) b.focus();
     });
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+  }
+  $$('.tab').forEach(function (b) {
+    b.addEventListener('click', function () { setTab(b.getAttribute('data-tab')); });
+    b.addEventListener('keydown', function (e) {
+      var i = TABS.indexOf(b.getAttribute('data-tab'));
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); setTab(TABS[(i + 1) % TABS.length], true); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); setTab(TABS[(i + TABS.length - 1) % TABS.length], true); }
+    });
+  });
+  $$('[data-go]').forEach(function (b) { b.addEventListener('click', function () { setTab(b.getAttribute('data-go')); }); });
+
+  var plainFull = '';
+
+  /* ---------- Prompt ---------- */
+  var HEADINGS = [
+    'PERAN',
+    'TUJUAN',
+    'DATA APLIKASI',
+    'YANG DIBUTUHKAN',
+    'KETENTUAN UMUM',
+    'STANDAR PENYUSUNAN DAN KUALITAS PROMPT',
+    'ATURAN ANTI BUG DAN ERROR (WAJIB, TIDAK BOLEH DILANGGAR)',
+    'CHECKLIST TEKNIS PWA',
+    'TAMPILAN (WAJIB 100% RAPI)',
+    'TOMBOL DOWNLOAD DI HEADER UNTUK INSTALL (WAJIB, SANGAT RAPI, PROFESIONAL, DAN MEWAH)',
+    'ATURAN PERILAKU INSTALL DAN DETEKSI TERPASANG (WAJIB)',
+    'PEMASANGAN PERTAMA TANPA REFRESH (WAJIB, ANTI GAGAL)',
+    'NOTIFIKASI TOAST PREMIUM (WAJIB, SANGAT RAPI, PROFESIONAL, DAN MEWAH)',
+    'NOTIFIKASI BERHASIL TERPASANG (WAJIB, SANGAT RAPI, PROFESIONAL, DAN ANTI DUPLIKAT)',
+    'LARANGAN FITUR PERBARUI (WAJIB)',
+    'STANDAR KUALITAS PROFESIONAL, KINERJA, DAN KERAPIAN (WAJIB)',
+    'PROSES WAJIB SEBELUM MENJAWAB',
+    'VERIFIKASI AKHIR ANTI BUG (WAJIB LULUS SEBELUM DIKIRIM)',
+    'KODE WEBSITE SAYA'
+  ];
+
+  function build(name, color, block) {
+    return [
+      'PERAN',
+      'Anda adalah Senior Software Engineer, PWA Architect, dan Quality Assurance Engineer yang sangat teliti. Anda menguasai HTML, CSS, JavaScript modern, standar web, aksesibilitas, keamanan dasar, kompatibilitas browser, serta debugging. Anda bekerja sistematis, tidak asal menebak, dan selalu mengutamakan kestabilan, ketepatan, keterbacaan, serta pemeliharaan kode.',
+      '',
+      'TUJUAN',
+      'Ubah website saya menjadi PWA yang dapat diinstal melalui SATU tombol ikon Download (panah ke bawah dengan garis dasar, gaya garis tipis) yang ditempatkan di sisi kanan header, sejajar dengan kontrol header lain seperti pengalih tema atau bahasa bila ada. Satu ketukan pada tombol langsung memasang aplikasi: tanpa menu, tanpa panel, tanpa dropdown, dan tanpa tombol tiga titik. Audit header dan kontrol yang sudah ada terlebih dahulu, lalu pakai kembali gaya tombol ikon website itu agar serasi. Jika website sudah memiliki tombol tiga titik yang dibuat khusus untuk Install, GANTI tombol itu dengan tombol Download ini dan hapus menu, CSS, serta JavaScript-nya. Tampilan tombol harus sangat rapi, profesional, dan mewah. Jika aplikasi sudah terpasang di perangkat, tombol Download hilang otomatis dan Install tidak bisa dipakai lagi; jika belum terpasang, tombol tampil dan aktif. Pengecekan status terpasang wajib dilakukan berlapis dan seteliti mungkin. Tidak ada fitur perbarui sama sekali. Tambahkan juga notifikasi toast premium dengan hitung mundur 2 detik yang dapat ditutup dengan geser ke segala arah. Pemasangan wajib berhasil sejak kunjungan pertama tanpa perlu refresh manual, dan toast ajakan Install tampil otomatis TEPAT SATU KALI saat pengguna pertama kali membuka website (lihat bagian PEMASANGAN PERTAMA TANPA REFRESH dan NOTIFIKASI TOAST PREMIUM). Tombol tidak boleh memuat teks atau panduan Petunjuk: hanya ikon, dengan status Install atau Memasang. Saat pengguna menekan Install dan pemasangan terkonfirmasi, tampilkan toast Aplikasi berhasil diinstal satu kali; saat website dibuka di browser dan aplikasi terdeteksi sudah ada di perangkat, tampilkan toast Aplikasi berhasil terpasang satu kali pada setiap sesi browser baru. Kedua toast berbeda teksnya, tidak pernah tampil bersamaan, dan bertampilan sangat profesional dan rapi (lihat bagian NOTIFIKASI BERHASIL TERPASANG).',
+      '',
+      'DATA APLIKASI',
+      '- Nama aplikasi : ' + name,
+      '- Warna tema    : ' + color,
+      '',
+      'YANG DIBUTUHKAN',
+      '1. manifest.json lengkap dengan ikon 192x192 dan 512x512 (termasuk maskable)',
+      '2. service-worker.js dengan cache dasar dan halaman offline',
+      '3. Tag PWA di <head> dan kode pendaftaran service worker',
+      '4. Sistem install PWA lengkap: satu tombol ikon Download di header (menggantikan menu tiga titik), deteksi status terpasang berlapis, tombol hilang otomatis saat sudah terpasang, serta notifikasi toast status untuk browser yang tidak mendukung beforeinstallprompt',
+      '5. Tombol ikon Download di header dengan tampilan sangat rapi, profesional, dan mewah, sejajar dengan kontrol header lain; tetap tampil selama aplikasi belum terpasang dan hilang otomatis saat sudah terpasang; hapus semua akses Install lama atau duplikat (termasuk tombol tiga titik khusus Install) tanpa menghilangkan fungsinya',
+      '6. Komponen notifikasi toast premium dengan hitung mundur 2 detik, garis progres menyusut ke kiri, dan dapat ditutup dengan geser ke kiri, kanan, atas, atau bawah (lihat bagian NOTIFIKASI TOAST PREMIUM)',
+      '7. Sistem kesiapan install yang membuat pemasangan berhasil pada kunjungan pertama tanpa refresh manual: pendaftaran service worker segera, listener beforeinstallprompt paling awal, manifest statis, start_url tanpa redirect, dan header hosting yang benar (lihat bagian PEMASANGAN PERTAMA TANPA REFRESH)',
+      '8. Dua notifikasi sukses yang akurat dan tanpa duplikat: toast Aplikasi berhasil diinstal saat pengguna menekan Install dan pemasangan baru terkonfirmasi, serta toast Aplikasi berhasil terpasang saat aplikasi terdeteksi sudah ada di perangkat ketika halaman dibuka di tab browser (lihat bagian NOTIFIKASI BERHASIL TERPASANG)',
+      '',
+      'KETENTUAN UMUM',
+      '- Tampilan profesional, rapi, dan responsif',
+      '- Gunakan warna tema sesuai data di atas, pilih kode warna yang serasi',
+      '- Gunakan ikon SVG inline untuk semua ikon dan ilustrasi',
+      '- Dilarang memakai emoji, emotikon, atau karakter simbol sebagai ikon',
+      '- Kode lengkap per file, siap salin, tanpa potongan dan tanpa placeholder',
+      '- Sertakan struktur folder dan cara mengecek di Chrome DevTools',
+      '',
+      'STANDAR PENYUSUNAN DAN KUALITAS PROMPT',
+      '- Perlakukan seluruh instruksi ini sebagai spesifikasi kerja dan bukan sekadar referensi. Ikuti setiap persyaratan yang relevan, tetapi jangan mengarang kemampuan browser atau menjanjikan hasil yang tidak dapat dibuktikan.',
+      '- Sebelum menulis kode, rangkum pemahaman terhadap tujuan, batasan, fitur yang harus dipertahankan, file yang akan disentuh, dan risiko regresi. Jika informasi penting tidak tersedia, ajukan hanya pertanyaan yang benar-benar menghalangi implementasi.',
+      '- Susun implementasi berdasarkan temuan audit proyek. Bedakan fakta yang ditemukan, asumsi yang perlu dikonfirmasi, perubahan yang direncanakan, dan hal yang tidak dapat diuji.',
+      '- Prioritaskan satu sumber kebenaran untuk state, event, timer, dan animasi. Jangan membuat implementasi kedua jika fungsi serupa sudah tersedia; evaluasi dan rapikan alur yang ada.',
+      '- Jika dua instruksi saling bertentangan, utamakan keamanan, kompatibilitas, aksesibilitas, dan kestabilan. Jelaskan konflik dan keputusan teknisnya, jangan diam-diam mengabaikan persyaratan.',
+      '- Hasil akhir harus spesifik terhadap file proyek yang diberikan. Jangan memberikan contoh generik sebagai pengganti perubahan nyata dan jangan mengganti nama file/path tanpa memperbarui semua referensinya.',
+      '- Kode yang dihasilkan harus lengkap, konsisten, dapat dipelihara, dan tidak mengandung placeholder, TODO, fungsi fiktif, dependensi baru yang tidak diminta, atau klaim pengujian palsu.',
+      '- Prompt akhir wajib jelas dan dapat dieksekusi: setiap persyaratan harus menyebut perilaku yang diharapkan, batasan, serta cara verifikasi yang sesuai.',
+      '',
+      'ATURAN ANTI BUG DAN ERROR (WAJIB, TIDAK BOLEH DILANGGAR)',
+      '- Target kualitas: cegah bug sejak perancangan, temukan dan perbaiki seluruh masalah yang dapat diverifikasi. Jangan menjanjikan "tidak pernah ada bug" karena kualitas harus dibuktikan melalui pemeriksaan dan pengujian nyata',
+      '- Jangan menebak atau mengarang detail proyek. Jika file, alur, konfigurasi, browser target, atau kebutuhan penting belum tersedia dan memengaruhi implementasi, ajukan pertanyaan yang spesifik sebelum mengubah kode',
+      '- Sebelum mengedit, petakan struktur proyek, entry point, dependensi, alur aplikasi, CSS global, event listener, service worker, dan seluruh fitur yang sudah berjalan',
+      '- Terapkan perubahan sekecil mungkin, modular, konsisten, mudah dirawat, dan tidak membuat duplikasi fungsi, listener, timer, atau state',
+      '- Gunakan nama variabel dan fungsi yang jelas, validasi input, tangani kondisi null/undefined, kegagalan API, jaringan lambat, offline, dan browser yang tidak mendukung fitur tertentu',
+      '- Hindari race condition, memory leak, event listener ganda, timer yang tidak dibersihkan, manipulasi DOM yang tidak aman, serta akses elemen sebelum tersedia',
+      '- Jangan menelan error secara diam-diam. Tangani kegagalan dengan fallback yang aman dan pesan yang informatif; jangan membocorkan data sensitif ke console',
+      '- Jangan mengubah, menghapus, atau merusak kode dan fitur website saya yang sudah berjalan. Ubah seminimal mungkin dan hanya yang diperlukan untuk PWA dan untuk menghapus tombol Install lama',
+      '- Tulis kode lengkap per file dari baris pertama sampai terakhir, tanpa \"dan seterusnya\" dan tanpa TODO',
+      '- Hanya gunakan API dan sintaks yang benar-benar ada dan stabil di Chrome terbaru. Dilarang mengarang fungsi, properti, atau opsi',
+      '- Jangan menambah library, framework, atau CDN baru. Gunakan JavaScript, CSS, dan HTML murni',
+      '',
+      'CHECKLIST TEKNIS PWA',
+      '- manifest.json berupa JSON valid (tanpa koma berlebih dan tanpa komentar), memuat name, short_name, start_url, scope, display standalone, background_color, theme_color, dan icons',
+      '- Tambahkan di manifest: "id" yang stabil, serta "related_applications" berisi satu entri {"platform": "webapp", "url": "URL absolut manifest.json"} dan "prefer_related_applications": false, agar pengecekan getInstalledRelatedApps() dapat mengenali aplikasi yang sudah terpasang',
+      '- Ikon PNG 192x192 dan 512x512 (purpose any) serta satu ikon maskable 512x512, nama file dan path persis sama dengan di manifest',
+      '- Tag <link> manifest (tertulis statis di HTML, bukan lewat JavaScript), <meta> theme-color, dan apple-touch-icon ada di <head> semua halaman',
+      '- Service worker: install, activate, dan fetch ditulis lengkap. Handler fetch wajib ada. Panggil skipWaiting() di install dan clients.claim() di activate agar aktif sejak kunjungan pertama. Hapus cache lama saat activate',
+      '- Hanya cache file yang benar-benar ada. Satu file 404 membuat proses install service worker gagal total, jadi periksa satu per satu',
+      '- Jangan menyimpan permintaan non-GET, permintaan lintas domain, atau respons yang tidak valid ke dalam cache',
+      '- Sediakan halaman offline yang rapi sebagai cadangan saat jaringan mati dan file belum ada di cache',
+      '- Pendaftaran service worker dilakukan SEGERA di skrip paling awal (bukan menunggu load), dibungkus pengecekan "serviceWorker" in navigator dan penanganan error dengan catch',
+      '- Scope dan path service worker harus benar, baik di domain utama maupun di subfolder',
+      '- Pasang listener beforeinstallprompt SECARA SINKRON di skrip paling awal (jangan di dalam load, DOMContentLoaded, atau setTimeout), karena Chrome bisa menembakkan event itu sebelum halaman selesai dimuat. Simpan event di satu variabel dan panggil preventDefault agar Chrome tidak menampilkan mini-infobar bawaan',
+      '- Event beforeinstallprompt hanya bisa dipakai satu kali. Setelah prompt() dipanggil, kosongkan variabelnya',
+      '- iPhone dan Safari tidak punya beforeinstallprompt: tampilkan toast status singkat (Ketuk Bagikan, lalu Tambah ke Layar Utama), bukan error dan bukan panduan panjang',
+      '- Tangani semua kondisi tepi: tanpa dukungan service worker, offline, aplikasi sudah terinstal, dan install dibatalkan',
+      '',
+      'TAMPILAN (WAJIB 100% RAPI)',
+      '- Rapi dan profesional di semua ukuran layar, dari ponsel 320px sampai desktop lebar',
+      '- Tidak ada elemen yang terpotong, saling menimpa, keluar layar, atau menimbulkan scroll horizontal',
+      '- Gunakan meta viewport yang benar, unit responsif, dan dukungan safe-area untuk ponsel berponi',
+      '- Area sentuh minimal 44px (tampilan tombol boleh kecil, perluas area sentuh dengan pseudo-element), teks mudah dibaca, kontras warna cukup',
+      '- Pertahankan tampilan website yang sudah ada. Satu-satunya tempat Install adalah satu tombol ikon Download di header (lihat bagian TOMBOL DOWNLOAD DI HEADER UNTUK INSTALL). Jangan menutupi konten, teks, tombol, atau kontrol lain secara permanen; satu-satunya lapisan sementara yang diizinkan adalah toast 2 detik.',
+      '',
+      'TOMBOL DOWNLOAD DI HEADER UNTUK INSTALL (WAJIB, SANGAT RAPI, PROFESIONAL, DAN MEWAH)',
+      'Audit DOM, header, dan kontrol header yang sudah ada (pengalih tema, bahasa, profil, tombol aksi) sebelum mengubah UI. Pakai kembali variabel warna, radius, tinggi kontrol, font, dan gaya tombol ikon yang sudah ada. Tombol Download adalah satu-satunya tombol Install yang boleh ada.',
+      'Lokasi: satu tombol ikon Download di sisi kanan header, sejajar dengan kontrol header lain (pada website yang punya pengalih tema dan bahasa, letakkan tepat di sebelah kanan pengalih bahasa dan sebelum tombol aksi utama bila ada). Dilarang membuat tombol atau ikon tiga titik, menu Pengaturan, dropdown, panel, atau popover untuk Install, dan dilarang menaruh Install di footer, banner, kartu, popup, modal otomatis, tombol melayang, bottom bar, atau lokasi lain. Menu atau Pengaturan yang sudah ada dan memuat item lain tetap dipertahankan apa adanya; cukup cabut item Install dari dalamnya.',
+      'Peralihan dari tombol tiga titik lama: bila website sudah memiliki tombol tiga titik yang menu-nya hanya memuat Install, hapus seluruh tombol, panel, CSS, JavaScript, dan atribut aria-nya, lalu gantikan dengan tombol Download. Pastikan tidak tersisa satu pun elemen, kelas, listener, atau ruang kosong dari tombol lama.',
+      'Ikon: SVG inline bergaya garis, viewBox 24, panah ke bawah dengan garis dasar (path "M12 4v11", "m7 11 5 5 5-5", "M5 20h14"), stroke currentColor, stroke-width 1.8 sampai 2, ujung dan sambungan membulat, tanpa isian, ukuran 20 sampai 22px. Tanpa emoji, font ikon, atau gambar.',
+      'Wadah: tombol persegi membulat dengan area sentuh 44 x 44px, sudut 12 sampai 14px (ikuti radius kontrol header lain), garis tepi 1px berwarna garis website, latar permukaan website dengan gradasi halus, ikon berwarna teks utama, serta tinggi dan gaya yang sama persis dengan tombol ikon header lain sehingga sejajar rapi dan tidak menggeser header. Tanpa warna mencolok, tanpa efek neon atau berkilau; kemewahan berasal dari proporsi, ruang kosong, dan detail yang presisi.',
+      'State: hover (garis tepi dan ikon berubah ke warna aksen tema, bayangan halus), active (scale 0,96), focus-visible (cincin 3px warna aksen dengan offset 2px), siap (ikon berwarna aksen saat deferredPrompt tersedia), dan Memasang (nonaktif sementara dengan aria-busy dan opasitas 0,6). Transisi 160ms hanya pada transform, opacity, border-color, dan box-shadow, serta menghormati prefers-reduced-motion.',
+      'Aksesibilitas: elemen button type="button" dengan aria-label dan title "Install aplikasi" (menjadi "Memasang aplikasi" saat proses), tanpa teks di dalam tombol, kontras ikon minimal 3:1 terhadap latar, dan mengikuti mode gelap bila website mendukung.',
+      'Perilaku klik: satu ketukan langsung menjalankan Install tanpa langkah perantara. Bila deferredPrompt tersedia, prompt() dipanggil langsung dari klik; bila belum, tampilkan toast sesuai aturan kesiapan. Semua informasi status disampaikan lewat toast (lihat bagian NOTIFIKASI TOAST PREMIUM).',
+      'SIKLUS TAMPIL TOMBOL DOWNLOAD (WAJIB, otomatis tanpa refresh). (a) Saat aplikasi BELUM terpasang (isInstalled() salah): tombol tampil normal dan aktif. (b) Saat aplikasi SUDAH terpasang (isInstalled() benar, termasuk saat dibuka dari ikon terpasang maupun dari tab browser): tombol hilang otomatis. Beri atribut hidden dan display: none !important, bukan sekadar menonaktifkan atau menurunkan opasitas, dan jangan menyisakan ruang kosong atau menggeser tata letak header. Bila tombol sedang fokus, pindahkan fokus ke elemen aman lebih dulu. Perubahan terjadi seketika tanpa refresh dan tanpa toast tambahan, dipicu dari fungsi render yang sama dengan semua pemicu pengecekan (load, pageshow, visibilitychange, appinstalled, perubahan display-mode). (c) Bila aplikasi kemudian dihapus dari perangkat dan beforeinstallprompt menyala lagi (bukti BELUM terpasang), tombol muncul kembali otomatis dan aktif lagi, sehingga pengguna tidak pernah terkunci tanpa jalan memasang ulang. (d) Pada Safari iPhone dan iPad, tombol hanya hilang bila halaman dibuka dari Layar Utama (mode standalone), karena itu satu-satunya deteksi yang tersedia; jelaskan batas ini secara jujur di ringkasan akhir.',
+      'Kerapian posisi: grup kontrol header memakai flex dengan gap 8px, tombol flex: 0 0 auto agar tidak menyusut, teks judul yang dipangkas dengan ellipsis bila perlu (bukan tombol), aman di layar 320px sampai desktop, mendukung safe-area, dan tidak menimbulkan scroll horizontal.',
+      'Dilarang membuat label, lencana, tautan, catatan, atau panel bernama Petunjuk atau panduan manual. Tombol hanya berisi ikon.',
+      'Jangan mengubah tinggi header, menggeser layout, atau mengubah hierarki navigasi tanpa alasan teknis yang kuat. Hapus tombol, tautan, atau banner Install lama hanya setelah fungsinya dipindahkan ke tombol Download dan terbukti berjalan, lalu rapikan CSS dan JavaScript yang tidak terpakai.',
+      '',
+      'ATURAN PERILAKU INSTALL DAN DETEKSI TERPASANG (WAJIB)',
+      '- Buat satu fungsi isInstalled() sebagai satu-satunya sumber kebenaran status terpasang. Fungsi ini memeriksa secara berlapis: (a) matchMedia untuk display-mode standalone, fullscreen, minimal-ui, dan window-controls-overlay; (b) navigator.standalone untuk iOS; (c) navigator.getInstalledRelatedApps() bila tersedia, dibungkus try/catch dan penanganan Promise, yang dapat mengenali aplikasi terpasang walau halaman dibuka di tab browser; (d) penanda localStorage (misalnya pwa-installed) yang ditulis saat event appinstalled atau saat userChoice accepted, dibungkus try/catch.',
+      '- DILARANG menganggap aplikasi terpasang hanya karena document.referrer berawalan android-app://. Referrer itu juga muncul saat website dibuka dari aplikasi Google (hasil pencarian), sehingga tombol Install hilang padahal aplikasi belum terpasang.',
+      '- Tombol Install WAJIB tetap tampil di aplikasi Google, Google Search, dan browser dalam aplikasi lain (WebView). Deteksi lewat userAgent berisi "; wv)" atau "GSA/", atau referrer android-app://com.google.android.googlequicksearchbox. Bila di Android, deferredPrompt belum ada, dan kondisi itu terpenuhi, klik tombol membuka halaman yang sama di Chrome memakai URL intent://HOST/PATH#Intent;scheme=https;package=com.android.chrome;end disertai toast singkat.',
+      '- Event beforeinstallprompt yang berhasil menyala adalah bukti bahwa aplikasi BELUM terpasang: pada saat itu hapus penanda localStorage yang usang dan tampilkan Install sebagai aktif. Dengan begitu aplikasi yang sudah dihapus dari perangkat dapat dipasang lagi.',
+      '- Jalankan ulang pengecekan saat halaman dimuat, pageshow, visibilitychange, appinstalled, perubahan display-mode, dan tepat sebelum prompt() dipanggil. Perbarui tampilan tombol dari satu fungsi render yang sama.',
+      '- Jika isInstalled() bernilai benar: tombol Download HILANG otomatis sesuai SIKLUS TAMPIL TOMBOL DOWNLOAD sehingga prompt() tidak mungkin dipicu. Pengguna tidak boleh bisa menginstal lagi aplikasi yang sudah ada di perangkat.',
+      '- Jika isInstalled() bernilai salah: tombol Download tampil dan aktif. Bila deferredPrompt tersedia, ketukan memanggil prompt() langsung dari klik pengguna; bila belum tersedia, ketukan menampilkan toast sesuai aturan kesiapan di bagian PEMASANGAN PERTAMA TANPA REFRESH (Menyiapkan pemasangan, bukan pesan gagal). Tombol tidak pernah berstatus Petunjuk.',
+      '- Gunakan satu listener beforeinstallprompt yang dipasang secara sinkron di skrip paling awal, dengan satu sumber state deferredPrompt untuk seluruh aplikasi dan preventDefault. Kosongkan referensi event sebelum menunggu userChoice, lalu tangani accepted dan dismissed secara aman. Saat accepted, tampilkan "Memasang" dan jangan menyebut berhasil sebelum terkonfirmasi lewat event appinstalled, mode standalone, atau getInstalledRelatedApps (lihat bagian NOTIFIKASI BERHASIL TERPASANG).',
+      '- iPhone/iPad Safari tidak memiliki beforeinstallprompt dan tidak memiliki API pengecekan terpasang selain mode standalone: tampilkan toast singkat (ketuk Bagikan, lalu pilih Tambah ke Layar Utama) tanpa error, dan jelaskan keterbatasan deteksi ini secara jujur di ringkasan akhir.',
+      '- Jika prompt belum tersedia pada browser lain: ikuti aturan kesiapan di bagian PEMASANGAN PERTAMA TANPA REFRESH. Pesan Install belum tersedia di browser ini hanya boleh tampil setelah pengguna mengetuk tombol Download sendiri, lebih dari 8 detik sejak halaman dibuka, pada browser yang memang tidak mendukung beforeinstallprompt, tanpa panduan panjang dan tanpa menjanjikan install bisa dilakukan saat itu juga.',
+      '- Jangan mengklaim kepastian mutlak yang tidak disediakan browser. Laporkan lapisan pengecekan mana yang benar-benar aktif dan hasil uji yang benar-benar dijalankan.',
+      '- Pastikan satu ketukan langsung menjalankan Install tanpa langkah perantara, dan cegah klik berulang atau event ganda yang memanggil prompt() dua kali (nonaktifkan tombol selama status Memasang).',
+      '',
+      'PEMASANGAN PERTAMA TANPA REFRESH (WAJIB, ANTI GAGAL)',
+      '- Masalah yang HARUS dihilangkan sampai tuntas: pada kunjungan pertama website menampilkan toast "Install belum tersedia di browser ini", dan baru bisa dipasang setelah halaman di-refresh. Jangan menutupi gejalanya. Periksa dan perbaiki SEMUA penyebab berikut satu per satu: (a) listener beforeinstallprompt terpasang terlambat sehingga event terlewat; (b) service worker didaftarkan terlambat (menunggu load atau setTimeout) atau gagal terpasang karena satu file di daftar cache 404; (c) service worker belum aktif dan belum mengendalikan halaman pada kunjungan pertama; (d) service worker tanpa handler fetch; (e) tag manifest disisipkan lewat JavaScript, bukan tertulis statis di HTML; (f) start_url mengalami redirect (misalnya /index.html dialihkan ke / oleh hosting) atau tidak ikut tersimpan di cache; (g) manifest atau sw.js tersimpan lama di cache HTTP atau disajikan dengan Content-Type salah; (h) UI memeriksa deferredPrompt satu kali saat halaman dimuat, menyimpulkan tidak tersedia, lalu tidak pernah diperbarui ketika event datang belakangan.',
+      '- Skrip pertama di <head> (inline, sebelum skrip lain apa pun): pasang listener beforeinstallprompt dan appinstalled, simpan event di deferredPrompt, panggil preventDefault, dan LANGSUNG panggil navigator.serviceWorker.register() pada saat itu juga, bukan di dalam load atau DOMContentLoaded. Semua state install berada di satu objek global kecil (misalnya window.PWAInstall) yang menjadi satu-satunya sumber kebenaran untuk tombol Download dan toast, dengan CustomEvent atau subscribe sehingga setiap perubahan state (event datang, terpasang, dibatalkan) langsung merender ulang UI tanpa refresh.',
+      '- Service worker: panggil self.skipWaiting() langsung di handler install (tanpa postMessage dan tanpa UI pembaruan) dan self.clients.claim() di handler activate, sehingga pada kunjungan pertama langsung aktif dan mengendalikan halaman. Handler fetch WAJIB ada dan selalu mengembalikan Response valid: navigasi memakai jaringan dulu, lalu cache, lalu offline.html; aset memakai cache dulu lalu jaringan.',
+      '- Precache: halaman utama, start_url persis, offline.html, manifest, dan ikon wajib tersimpan. Gunakan cache.add per file (Promise.all) agar aset opsional yang gagal tidak menggagalkan seluruh install, tetapi kegagalan file wajib harus melempar error agar terlihat saat pengujian. Verifikasi bahwa setiap path di daftar benar-benar ada.',
+      '- Manifest dan hosting: tag <link> manifest tertulis statis di <head>; start_url berada di dalam scope, menjawab 200 tanpa redirect, dan tersimpan di cache sehingga dapat dibuka offline; ikon 192 dan 512 benar-benar dapat diunduh. Jika hosting (Vercel, Netlify, GitHub Pages) memakai cleanUrls, rewrite, atau redirect, sesuaikan start_url dan konfigurasinya agar start_url, manifest, dan sw.js tidak pernah di-redirect. Sajikan sw.js dengan Cache-Control no-cache atau max-age=0 must-revalidate, dan manifest dengan Content-Type application/manifest+json. Bila perlu, sertakan file konfigurasi hosting lengkap (misalnya vercel.json bagian headers) beserta letak filenya.',
+      '- Kesiapan install tanpa pesan gagal palsu: toast "Install belum tersedia di browser ini" DILARANG muncul otomatis saat halaman dimuat. Toast itu hanya boleh muncul jika pengguna mengetuk tombol Download sendiri, DAN lebih dari 8 detik sejak halaman dibuka, DAN browser memang tidak mendukung beforeinstallprompt (bukan Safari iOS). Selama event belum datang tetapi browser mendukungnya (masa tunggu 8 detik), mengetuk tombol Download menampilkan toast "Menyiapkan pemasangan" dengan keterangan "Ketuk tombol Download lagi sebentar lagi"; begitu event datang dalam 10 detik setelah ketukan itu, tampilkan toast "Siap dipasang" dengan tombol aksi Install (prompt() hanya boleh dipanggil dari klik pengguna, jangan dipanggil otomatis).',
+      '- Pemulihan otomatis satu kali (satu-satunya pengecualian larangan memuat ulang halaman): bila (1) browser mendukung beforeinstallprompt, yaitu "onbeforeinstallprompt" in window, (2) aplikasi belum terpasang, (3) navigator.serviceWorker.controller kosong saat halaman dimuat (kunjungan pertama), (4) service worker sudah aktif tetapi 3 detik kemudian event belum datang, dan (5) pengguna belum berinteraksi (belum ada pointerdown, keydown, atau input terisi), lakukan SATU location.reload() diam-diam. Tulis penanda sessionStorage (misalnya pwa-recovery-done) SEBELUM reload sehingga tidak mungkin berulang atau membuat loop. Bila sessionStorage diblokir, lewati pemulihan ini dan jangan reload. Tanpa teks, tanpa kedipan, tanpa pesan untuk pengguna. Pemulihan ini hanya satu dan tidak ada hubungannya dengan fitur pembaruan.',
+      '',
+      'NOTIFIKASI TOAST PREMIUM (WAJIB, SANGAT RAPI, PROFESIONAL, DAN MEWAH)',
+      '- Buat satu komponen toast tunggal untuk seluruh aplikasi: satu fungsi showToast, satu elemen kontainer, satu timer, dan satu state. Toast baru menggantikan toast yang sedang tampil; jangan menumpuk beberapa toast dan jangan membuat implementasi toast kedua.',
+      '- Tampilan: kartu melayang membulat di bagian atas layar, rata tengah, lebar maksimal sekitar 420px dan tidak melebihi lebar layar dikurangi 24px, jarak dari atas env(safe-area-inset-top) ditambah 12px, sudut membulat 18 sampai 20px, garis tepi tipis, dan bayangan berlapis yang lembut. Isi dari kiri ke kanan: kotak ikon SVG 40 sampai 44px dengan gradasi halus warna tema, judul tebal satu baris (opsional satu baris keterangan kecil berwarna lembut di bawahnya), dan bila perlu satu tombol aksi berbentuk pil berwarna aksen tema. Teks panjang dipotong dengan ellipsis agar kartu tetap rapi pada layar 320px.',
+      '- Warna, ukuran, dan font WAJIB mengikuti website itu sendiri: audit CSS yang ada (variabel warna, latar permukaan kartu atau tombol header, warna teks, garis tepi, aksen, radius, dan font-family) lalu pakai kembali variabel yang sama. Jika variabel tidak ada, ambil nilai dari komponen yang sudah ada dan warna tema ' + color + '. Latar toast sama dengan permukaan kartu website (website gelap menghasilkan toast gelap, website terang menghasilkan toast terang), aksen memakai warna tema, dan teks tombol aksi memakai warna kontras yang sesuai. Dilarang memakai warna asing yang tidak ada di website.',
+      '- Hitung mundur tepat 2 detik (2000 ms). Di dasar kartu ada garis progres setebal 3px berwarna aksen tema yang menyusut ke kiri: transform-origin di sisi kiri, scaleX dari 1 ke 0, easing linear, hanya memakai transform (bukan width). Setelah 2 detik toast otomatis menghilang. Satu setTimeout 2000 ms menjadi sumber kebenaran penutupan, sedangkan animasi garis hanya visual; keduanya dimulai bersamaan dan dibersihkan pada setiap jalur keluar.',
+      '- Tutup dengan geser: toast dapat dihilangkan kapan saja, bahkan sebelum 2 detik selesai, dengan menggesernya ke kiri, kanan, atas, atau bawah. Gunakan Pointer Events (pointerdown, pointermove, pointerup, pointercancel) dengan setPointerCapture dan touch-action: none pada kartu. Kartu mengikuti jari lewat transform translate3d dengan opacity yang memudar sesuai jarak. Toast tertutup bila jarak geser pada sumbu dominan melebihi 48px atau kecepatan melebihi 0,5 px/ms; jika tidak, kartu kembali ke posisi semula dengan transisi 160ms. Saat ditutup, kartu meluncur keluar searah geseran (180 sampai 220ms) lalu disembunyikan sepenuhnya, dan timer serta listener dibersihkan. Sentuhan pada tombol aksi tidak boleh memulai geseran agar klik tetap berfungsi. Tombol Escape juga menutup toast.',
+      '- Pemicu (semuanya lewat showToast). (a) TOAST AJAKAN SATU KALI: saat pengguna pertama kali membuka website, tampilkan toast berjudul Pasang aplikasi ini dengan tombol aksi Install. TEPAT SATU KALI seumur perangkat: tulis penanda localStorage (misalnya pwa-install-toast-seen) pada saat toast benar-benar tampil di layar, bukan saat ditutup, di dalam try/catch dengan cadangan sessionStorage lalu variabel memori bila penyimpanan diblokir. Toast ini tidak boleh muncul lagi pada refresh, kunjungan berikutnya, tab baru, atau setelah pemulihan reload. Syarat tampil: penanda belum ada, aplikasi belum terpasang, deferredPrompt tersedia, halaman sudah dirender (dua requestAnimationFrame berurutan) dan tab terlihat (document.visibilityState visible; bila tersembunyi tunggu visibilitychange). Bila event datang terlambat, toast tampil begitu event datang selama penanda belum ada. Tombol Install di toast memanggil prompt() langsung dari klik, mengosongkan deferredPrompt, dan menutup toast. (b) Setelah tombol Download atau tombol Install di toast diketuk: toast Memasang aplikasi dan toast Instalasi dibatalkan sesuai aturan TOAST STATUS PEMASANGAN di bawah, dan toast Aplikasi berhasil diinstal hanya sesuai bagian NOTIFIKASI BERHASIL TERPASANG. (c) Bila status terpasang: tidak ada toast ajakan, dan tombol Download sudah hilang sehingga tidak ada pemicu Install yang tersisa; satu-satunya toast yang boleh tampil adalah toast Aplikasi berhasil terpasang (jenis existing) sesuai aturannya. (d) Safari iPhone dan iPad: toast ajakan satu kali yang sama (aturan penanda sama) tanpa tombol aksi, dengan keterangan Ketuk Bagikan, lalu Tambah ke Layar Utama. (e) Pesan Install belum tersedia di browser ini hanya sesuai aturan di bagian PEMASANGAN PERTAMA TANPA REFRESH. Tombol aksi di toast hanyalah pintasan sementara yang memanggil fungsi install yang sama dengan tombol Download, bukan tombol Install kedua yang permanen.',
+      '- Jangan tampilkan toast ajakan jika aplikasi sudah terpasang atau berjalan standalone, dan jangan mengklaim dukungan install pada browser yang tidak menyediakannya. Jangan membuat banner, modal, atau popup lain di luar komponen toast ini.',
+      '- TOAST STATUS PEMASANGAN (WAJIB, tampilan dan teks PERSIS): (a) Saat tombol Download (kotak ikon di header) diketuk dan aplikasi belum terpasang, panggil prompt() lebih dulu secara sinkron dari handler klik agar gestur pengguna tetap sah, lalu pada tick yang sama tampilkan toast berjudul Memasang aplikasi dengan keterangan Ikuti dialog pemasangan browser, ikon download (path M12 4v11, m7 11 5 5 5-5, dan M5 20h14) berwarna putih pada kotak ikon bergradasi warna tema, tanpa tombol aksi. Toast ini tampil di atas halaman selagi dialog Instal aplikasi milik browser terbuka. (b) Bila userChoice dismissed (pengguna menekan Batal atau menutup dialog), ganti dengan toast berjudul Instalasi dibatalkan tanpa keterangan, ikon info bergaya jam (lingkaran dan path M12 7v5l3 2), lalu kembalikan tombol Download ke status Install tanpa toast kegagalan. (c) Bila prompt() melempar error atau userChoice gagal, tampilkan toast kesalahan Pemasangan tidak dapat dimulai (role alert, ikon info, warna bahaya milik website), lalu kembalikan tombol. (d) Bila userChoice accepted, jangan tampilkan toast tambahan; tombol tetap Memasang dan nonaktif sampai pemasangan terkonfirmasi, lalu toast Aplikasi berhasil diinstal sesuai bagian NOTIFIKASI BERHASIL TERPASANG. (e) Semua toast status memakai komponen showToast yang sama dengan tampilan seragam: kartu berlatar permukaan website (terang pada website terang), sudut membulat 20px, kotak ikon 44px bersudut 14px, judul tebal 15 sampai 16px satu baris, keterangan 13 sampai 14px berwarna redup satu baris, garis progres 3px berwarna aksen di dasar kartu yang menyusut ke kiri selama 2 detik, bayangan lembut berlapis, dan gerak masuk meluncur turun 14px dengan opasitas 0 ke 1 selama 220ms. (f) Ketukan berulang saat status Memasang tidak boleh memanggil prompt() lagi dan tidak boleh menumpuk toast.',
+      '- Aksesibilitas dan kerapian: role status dengan aria-live polite (role alert untuk pesan gagal), z-index di atas header dan semua kontrol, pointer-events aktif hanya pada kartu, tidak menggeser layout, dan tidak menutupi konten secara permanen. Hormati prefers-reduced-motion dengan menghilangkan gerak masuk dan keluar, tetapi tetap pertahankan timer 2 detik dan fungsi geser. Semua ikon SVG inline, tanpa emoji.',
+      '',
+      'NOTIFIKASI BERHASIL TERPASANG (WAJIB, SANGAT RAPI, PROFESIONAL, DAN ANTI DUPLIKAT)',
+      '- Gunakan komponen toast premium yang sama (showToast) dan satu fungsi announceInstalled(kind) sebagai satu-satunya jalur notifikasi ini. Dilarang membuat toast, banner, modal, atau elemen kedua. Fungsi ini hanya mengirim event atau memanggil showToast, tanpa logika deteksi tersendiri.',
+      '- Tampilan: ikon centang SVG bergaya garis tipis pada lingkaran aksen tema, judul satu baris sesuai jenisnya (tebal), keterangan satu baris di bawahnya (warna redup), tanpa tombol aksi, tanpa emoji, tanpa tanda seru, dan tanpa teks panjang. Teks yang terlalu panjang dipotong dengan ellipsis, bukan dibungkus ke baris kedua. Warna, font, radius, dan bayangan mengikuti toast yang sudah ada sehingga serasi dengan website. Durasi, garis progres, dan geser tutup sama dengan toast lain (2 detik).',
+      '- Dua jenis (kind) dengan teks PERSIS sebagai berikut, diambil dari satu tabel teks kecil di dalam announceInstalled(kind). (a) new, pengguna menekan Install, menerima prompt, dan pemasangan sudah terkonfirmasi: judul "Aplikasi berhasil diinstal", keterangan "Buka dari layar utama perangkat Anda". (b) existing, aplikasi sudah ada di perangkat saat halaman dibuka di tab browser: judul "Aplikasi berhasil terpasang", keterangan "Aplikasi sudah ada di perangkat Anda". Kedua jenis tidak pernah tampil bersamaan atau berurutan dalam satu pemuatan halaman.',
+      '- Alur lengkap dari ketukan sampai notifikasi: ketuk Download atau tombol Install di toast ajakan, lalu prompt browser terbuka dan toast ajakan menutup. Bila userChoice accepted, tidak ada toast tambahan: tombol Download tetap berstatus Memasang dan nonaktif, lalu begitu pemasangan terkonfirmasi tampil toast Aplikasi berhasil diinstal. Bila userChoice dismissed, tampilkan toast Instalasi dibatalkan dan kembalikan tombol Download ke status Install. Bila aplikasi sudah ada di perangkat saat website dibuka di tab browser, toast Aplikasi berhasil terpasang tampil satu kali sesuai aturan pemicu existing.',
+      '- Pemicu new (hanya setelah terkonfirmasi, jangan pernah dari prediksi atau dari klik Install saja): (1) event appinstalled; (2) mode standalone atau display-mode berubah menjadi aktif setelah pengguna menerima prompt; (3) cadangan bila appinstalled tidak menyala: setelah userChoice accepted, cek ulang setiap 2 detik selama maksimal 30 detik lewat getInstalledRelatedApps() dan matchMedia, dibungkus try/catch. Yang terkonfirmasi lebih dulu menang dan menghentikan pengecekan lain. Jika tidak terkonfirmasi dalam 30 detik, hentikan status Memasang, kembalikan tombol sesuai isInstalled(), dan jangan tampilkan toast berhasil maupun toast gagal.',
+      '- Pemicu existing: halaman dibuka di tab browser (bukan standalone), isInstalled() bernilai benar lewat getInstalledRelatedApps() atau penanda status terpasang (misalnya pwa-installed di localStorage, ditulis saat appinstalled atau userChoice accepted), dan deferredPrompt kosong. Tunggu 1500 ms, cek ulang bahwa kondisi itu masih benar (beforeinstallprompt yang datang belakangan adalah bukti BELUM terpasang dan membatalkan toast ini), baru ajukan pengumuman existing. Pengecekan dijalankan pada setiap pemuatan halaman dan pageshow, dan hasilnya hanyalah pengumuman pending yang menunggu tampil (lihat Waktu tampil dan antrean pending), bukan keputusan akhir. Toast existing tampil SATU KALI PER SESI TAB BROWSER: setiap kali pengguna membuka website di tab baru atau sesi baru saat aplikasi sudah ada di perangkat, toast ini muncul satu kali; refresh di tab yang sama tidak memunculkannya lagi.',
+      '- Anti duplikat dan penanda: penanda pengumuman disimpan HANYA di sessionStorage (kunci misalnya pwa-installed-announced-session) dengan cadangan variabel memori, semuanya di dalam try/catch. Dilarang menyimpan penanda pengumuman permanen di localStorage, karena penanda permanen yang ditulis sekali akan menutup toast existing selamanya. Penanda ditulis HANYA setelah toast benar-benar tampil di layar (di dalam fungsi yang menampilkan toast, lewat satu fungsi ackAnnounced(kind) di objek global), bukan saat pengumuman diajukan. Toast new tampil satu kali per kejadian pemasangan walau penanda sesi sudah ada, dan setelah tampil juga menulis penanda sesi sehingga toast existing tidak menyusul saat halaman dimuat ulang di sesi yang sama. Satu flag di memori menjaga agar appinstalled, polling, perubahan display-mode, dan pageshow yang datang bersamaan hanya menghasilkan SATU pengumuman pending. Saat beforeinstallprompt menyala (bukti aplikasi belum terpasang atau sudah dihapus), hapus penanda sesi dan pengumuman pending agar pemasangan ulang diumumkan lagi.',
+      '- Waktu tampil dan antrean pending: announceInstalled(kind) tidak pernah menampilkan toast langsung. Fungsi itu menyimpan pengumuman di state bersama (misalnya window.PWAInstall.pending = kind, dengan new mengalahkan existing) lalu mengirim CustomEvent. Komponen UI WAJIB (1) mendengarkan event itu dan (2) membaca state pending satu kali saat UI selesai disiapkan, sehingga pengumuman yang dikirim sebelum UI siap tidak hilang. Fungsi flushInstalled() menampilkan toast hanya bila UI sudah dirender (dua requestAnimationFrame berurutan) dan tab terlihat (document.visibilityState visible). Bila tab tersembunyi, misalnya karena Chrome langsung membuka jendela aplikasi setelah install, pengumuman tetap pending dan ditampilkan saat visibilitychange atau pageshow berikutnya. Setelah tampil, pending dikosongkan dan ackAnnounced dipanggil. Toast sukses menggantikan toast Memasang aplikasi yang sedang tampil; toast Memasang aplikasi dan toast ajakan tidak boleh dipanggil setelah toast sukses untuk kejadian yang sama, dan toast sukses tidak pernah tampil bersamaan dengan toast ajakan.',
+      '- Tidak tampil: saat aplikasi dijalankan dari ikon terpasang (mode standalone atau fullscreen), saat install dibatalkan, saat terjadi error, dan saat status terpasang hanya berasal dari penanda usang yang dibantah beforeinstallprompt. Pada Safari iPhone dan iPad tidak ada event appinstalled, sehingga toast ini tidak tampil; jelaskan batas ini secara jujur di ringkasan akhir dan jangan menirunya dengan tebakan.',
+      '- Sinkron dengan tombol Download: begitu pengumuman dipicu, jalankan render yang sama sehingga tombol Download hilang tanpa sisa ruang kosong pada saat yang sama, tanpa refresh dan tanpa lompatan layout. Toast berhasil tidak memiliki tombol aksi, jadi tidak ada jalur untuk memanggil prompt() lagi.',
+      '- Tahan error: seluruh akses storage, matchMedia, dan getInstalledRelatedApps dibungkus try/catch dan penanganan Promise; kegagalan apa pun hanya berarti toast tidak tampil, tidak pernah melempar error ke Console dan tidak pernah menampilkan klaim palsu. Bersihkan semua timer dan interval pada setiap jalur keluar agar tidak ada polling yatim.',
+      '- Bila toast sukses tidak muncul di website hasil prompt ini, periksa dan perbaiki SEMUA penyebab berikut satu per satu: (a) penanda ditulis saat pengumuman diajukan, bukan saat toast benar-benar tampil, sehingga pengumuman yang gagal tampil tidak pernah diulang; (b) penanda permanen di localStorage menutup toast existing selamanya setelah pemasangan pertama; (c) event dikirim sebelum UI memasang listener dan tidak disimpan sebagai pending; (d) tab tersembunyi saat appinstalled dan pengumuman tidak pernah ditampilkan ulang saat tab terlihat; (e) isInstalled() salah karena deferredPrompt masih terisi atau penanda status terpasang terhapus; (f) manifest tidak memuat id dan related_applications yang benar sehingga getInstalledRelatedApps() selalu kosong; (g) toast Memasang aplikasi atau toast ajakan menimpa toast sukses karena urutan pemanggilan showToast; (h) listener hanya dipasang pada satu jalur sehingga appinstalled, perubahan display-mode, atau pageshow tidak ikut memicu pengecekan. Pada browser tanpa getInstalledRelatedApps, deteksi existing hanya mengandalkan penanda status terpasang yang ditulis saat pemasangan dari website ini; jelaskan batas ini secara jujur di ringkasan akhir dan laporkan penyebab mana yang benar-benar ditemukan pada kode website saya.',
+      '',
+      'LARANGAN FITUR PERBARUI (WAJIB)',
+      '- Dilarang membuat notifikasi, banner, tombol, atau teks \"Perbarui\", \"Versi baru tersedia\", atau sejenisnya. Satu-satunya notifikasi yang ada adalah toast status Install dari komponen toast premium',
+      '- Dilarang membuat kode deteksi pembaruan: updatefound, registration.waiting, postMessage SKIP_WAITING, atau reload pada controllerchange',
+      '- Dilarang memuat ulang halaman secara otomatis, kecuali SATU pemulihan install pada kunjungan pertama yang dijelaskan di bagian PEMASANGAN PERTAMA TANPA REFRESH; dilarang menghapus data pengguna',
+      '',
+      'STANDAR KUALITAS PROFESIONAL, KINERJA, DAN KERAPIAN (WAJIB)',
+      '- Bertindak sebagai Senior Frontend Engineer, PWA Architect, Accessibility Engineer, dan QA Engineer. Utamakan ketepatan, kestabilan, keterbacaan, dan kemudahan pemeliharaan; jangan terburu-buru menghasilkan kode.',
+      '- Jangan menjanjikan 100% bebas bug. Sebagai gantinya, lakukan pemeriksaan nyata, laporkan hasil yang benar-benar diuji, dan jangan mengarang hasil pengujian.',
+      '- Pertahankan arsitektur dan fitur asli. Jangan melakukan rewrite besar, mengganti framework, mengubah desain yang tidak terkait, atau menambah dependensi tanpa kebutuhan yang terbukti.',
+      '- Gunakan satu sumber kebenaran untuk state, event, timer, dan animasi. Hindari duplikasi listener, race condition, closure usang, timer yatim, kebocoran memori, serta perubahan state setelah komponen dilepas.',
+      '- Semua listener harus memiliki lifecycle yang jelas. Bersihkan listener, timeout, interval, observer, pointer capture, dan objek Animation pada setiap jalur keluar.',
+      '- Animasi harus konsisten, singkat, dan terasa natural. Prioritaskan transform dan opacity; hindari animasi layout seperti width, height, top, left, margin, atau properti yang memicu layout berulang.',
+      '- Gunakan easing yang konsisten dan durasi yang proporsional. Jangan memakai bouncing berlebihan, efek berkilau, animasi dekoratif tanpa fungsi, atau transisi yang membuat antarmuka terasa lambat.',
+      '- Tombol Download harus memiliki satu sumber state, satu pemicu, dan satu alur klik; cegah tombol ganda, state aria yang tidak sinkron, serta event listener yang terpasang berulang.',
+      '- Pastikan tombol Download tetap berada dalam viewport pada layar kecil, memiliki kontras yang memadai, dan tidak terpotong oleh ancestor dengan overflow atau stacking context yang keliru.',
+      '- Hormati prefers-reduced-motion tanpa menghilangkan fungsi atau aksesibilitas. Jangan mengandalkan animasi sebagai satu-satunya pemicu logika.',
+      '- Antarmuka wajib rapi pada lebar 320px hingga desktop: tidak ada horizontal overflow, teks terpotong tanpa alasan, tombol saling menimpa, safe-area terabaikan, atau area sentuh terlalu kecil.',
+      '- Gunakan HTML semantik, label input yang terhubung, nama aksesibel, status aria yang tepat, urutan fokus logis, dan indikator fokus yang jelas. Jangan mengorbankan aksesibilitas demi animasi.',
+      '- Jaga keamanan: jangan gunakan eval atau Function, jangan menyisipkan input pengguna melalui innerHTML, validasi data sebelum digunakan, dan gunakan textContent untuk teks dinamis.',
+      '- Optimalkan kinerja: hindari pekerjaan berat di main thread, query DOM berulang, layout thrashing, listener global yang tidak perlu, dan pemuatan aset yang tidak digunakan.',
+      '- Konsistenkan format kode, penamaan, indentasi, struktur file, komentar, dan pesan error. Hapus kode mati hanya setelah memastikan tidak dipakai fitur lain.',
+      '- Jika ada konflik antara efek visual, kompatibilitas, aksesibilitas, dan kestabilan, prioritaskan kestabilan, kompatibilitas, lalu aksesibilitas; efek visual adalah prioritas terakhir.',
+      '',
+      'PROSES WAJIB SEBELUM MENJAWAB',
+      '1. Baca seluruh kode website saya dan catat semua file, path, fitur, dan semua elemen Install yang ada',
+      '2. Tempatkan satu tombol ikon Download di sisi kanan header sesuai aturan; bila ada tombol tiga titik khusus Install, gantikan dan hapus seluruh sisanya. Terapkan tampilan yang sangat rapi, profesional, dan mewah, lalu bersihkan seluruh akses Install duplikat tanpa menghapus fungsi instalasi',
+      '3. Periksa ulang satu per satu: sintaks, tanda kurung dan kutip, JSON valid, nama variabel, urutan pemuatan skrip, kecocokan semua path, dan tidak ada sisa kode tombol lama',
+      '4. Verifikasi alur: satu ketukan pada tombol Download langsung membuka prompt install pada browser yang mendukung, dan menampilkan toast status singkat pada Safari/iOS dan browser lain yang belum mendukung; tombol dapat difokus dan ditekan dengan keyboard (Enter dan Spasi). Verifikasi status terpasang: saat aplikasi berjalan dari ikon terpasang, saat dibuka di tab browser dengan aplikasi sudah terpasang, dan saat belum terpasang; pada dua kondisi pertama tombol Download harus HILANG sepenuhnya tanpa sisa ruang kosong di header, dan pada kondisi terakhir tombol harus tampil dan aktif. Uji juga bahwa tombol hilang seketika tanpa refresh saat event appinstalled datang, dan muncul kembali setelah aplikasi dihapus dan beforeinstallprompt menyala lagi. Pastikan tidak ada tombol Install duplikat dan tidak tersisa elemen tiga titik. Verifikasi toast: muncul di bagian atas, garis progres menyusut ke kiri selama 2 detik lalu toast hilang otomatis, dapat ditutup dengan geser ke kiri, kanan, atas, dan bawah sebelum 2 detik, tidak menumpuk saat dipicu berulang, dan warnanya serasi dengan website. Uji kunjungan pertama secara nyata: di Chrome DevTools buka Application, pilih Clear site data dan Unregister service worker, lalu muat halaman SEKALI tanpa refresh manual; pastikan service worker berstatus activated dan mengendalikan halaman, event beforeinstallprompt tertangkap, toast ajakan tampil tepat satu kali, dan tombol Download langsung berfungsi. Muat ulang lagi dan pastikan toast ajakan tidak muncul lagi. Pastikan tidak pernah muncul toast Install belum tersedia saat halaman dimuat. Periksa Application > Manifest tanpa peringatan installability, dan tab Network bahwa sw.js, manifest, dan semua ikon berstatus 200 tanpa redirect.',
+      '5. Perbaiki semua temuan, lalu ulangi pemeriksaan sampai seluruh pemeriksaan yang dapat dilakukan lulus. Jangan mengklaim pengujian browser/perangkat telah dilakukan jika memang tidak dijalankan',
+      '6. Lakukan audit akhir: konsistensi nama file dan path, validitas JSON, urutan pemuatan skrip, event listener, timer, cleanup, aksesibilitas, responsive layout, keamanan input, dan regresi fitur lama',
+      '7. Jika lingkungan memungkinkan, jalankan pemeriksaan sintaks, validasi HTML/JSON, dan uji fungsional pada Chrome. Catat hasil aktual, termasuk yang belum dapat diuji',
+      '8. Baru kirim jawaban dengan ringkasan perubahan, daftar file, hasil pemeriksaan yang benar-benar dilakukan, keterbatasan yang masih ada, serta langkah uji manual yang spesifik',
+      '9. Audit kualitas prompt yang akan dipakai: pastikan tidak ada instruksi ganda yang bertentangan, istilah teknis konsisten, angka/durasi konsisten, urutan kerja logis, dan seluruh kriteria keberhasilan dapat diverifikasi.',
+      '10. Jangan menghapus persyaratan penting hanya untuk mempersingkat prompt. Jika perlu merapikan, pertahankan seluruh maksud teknis dan kelompokkan instruksi berdasarkan prioritas.',
+      '',
+      'VERIFIKASI AKHIR ANTI BUG (WAJIB LULUS SEBELUM DIKIRIM)',
+      '- Kerjakan bertahap: manifest, lalu service worker, lalu tombol Install, lalu toast. Periksa tiap tahap sebelum lanjut.',
+      '- Kirim setiap file yang diubah secara LENGKAP, tanpa potongan, tanpa "..." dan tanpa komentar "kode lama di sini".',
+      '- Setiap id, kelas, fungsi, dan path file yang dipanggil harus benar-benar ada. Tidak boleh ada error atau peringatan merah di Console.',
+      '- Uji skenario ini satu per satu: Chrome Android, aplikasi Google (hasil pencarian), Chrome desktop, iPhone Safari, mode offline, install dibatalkan, aplikasi sudah terpasang, dan setelah aplikasi dihapus.',
+      '- Verifikasi toast status pemasangan: (1) ketuk tombol Download, pastikan dialog pemasangan browser dan toast Memasang aplikasi dengan keterangan Ikuti dialog pemasangan browser tampil bersamaan; (2) tekan Batal, pastikan toast Instalasi dibatalkan tampil, tombol Download kembali aktif, dan tidak ada toast kegagalan; (3) ketuk beruntun, pastikan hanya satu prompt dan satu toast; (4) pada layar 320px judul dan keterangan toast tetap satu baris dengan ellipsis dan tidak menutupi kontrol header secara permanen.',
+      '- Verifikasi dua notifikasi sukses: (1) pasang aplikasi dari tombol Download, pastikan toast Aplikasi berhasil diinstal tampil TEPAT SATU KALI setelah pemasangan terkonfirmasi (bukan saat prompt dibuka) dan tombol Download hilang bersamaan; (2) terima prompt lalu matikan event appinstalled secara simulasi, pastikan konfirmasi cadangan tetap memunculkan satu toast Aplikasi berhasil diinstal; (3) simulasikan tab tersembunyi saat appinstalled, pastikan pengumuman tetap pending dan tampil begitu tab terlihat; (4) tutup tab setelah pemasangan, lalu buka website di TAB BARU saat aplikasi sudah terpasang, pastikan toast Aplikasi berhasil terpasang dengan keterangan sudah ada di perangkat tampil satu kali, lalu refresh di tab yang sama dan pastikan tidak muncul lagi; (5) buka tab baru lagi, pastikan toast Aplikasi berhasil terpasang muncul satu kali lagi; (6) buka dari ikon terpasang, pastikan tidak ada toast sukses apa pun; (7) hapus aplikasi, pastikan penanda dibersihkan, tombol muncul lagi, dan pemasangan ulang diumumkan lagi; (8) batalkan prompt, pastikan hanya toast Instalasi dibatalkan yang tampil; (9) pastikan judul kedua toast sukses persis berbeda dan keduanya tidak pernah tampil bersamaan; (10) cek di DevTools Application bahwa tidak ada penanda pengumuman permanen di localStorage; (11) cek Console tanpa error dan tidak ada timer atau interval tersisa.',
+      '- Di aplikasi Google pada Android, membuka halaman di Chrome lewat intent:// (dengan S.browser_fallback_url) adalah perilaku yang benar dan menjadi pengecualian dari aturan toast untuk browser yang tidak mendukung.',
+      '- Buat tabel hasil: skenario, hasil yang diharapkan, dan status (Lulus, Gagal, atau Belum diuji). Perbaiki semua yang Gagal. Jangan menulis Lulus untuk hal yang tidak benar-benar diuji.',
+      '',
+      'KODE WEBSITE SAYA',
+      block
+    ].join('\n');
+  }
+  function fullBlock() { return '[tempel kode di sini]'; }
+  function shortBlock() { return '[tempel kode di sini]'; }
+  function colorize(text) {
+    return esc(text)
+      .replace(new RegExp('^(' + HEADINGS.map(function (h) { return h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')$', 'gm'), '<span class="k">$1</span>')
+      .replace(/^\[(tempel kode di sini|\d+ file dilampirkan[^\n]*)\]$/gm, '<span class="p">[$1]</span>')
+      .replace(/\[(Nama Aplikasi|Warna Tema)\]/g, '<span class="p">[$1]</span>');
   }
 
-  btn.addEventListener('click',install);
-  act.addEventListener('click',function(){hide();install()});
-  addEventListener('keydown',function(e){if(e.key==='Escape'&&!toast.hidden)hide()});
-  toast.addEventListener('pointerdown',function(e){
-    if(e.target===act||!e.isPrimary)return;
-    drag={x:e.clientX,y:e.clientY,t:e.timeStamp,dx:0,dy:0};toast.setPointerCapture(e.pointerId);
+  /* ---------- Render ---------- */
+  function setCheck(id, done, val) {
+    $('ck-' + id).classList.toggle('done', done);
+    $('ckv-' + id).textContent = val;
+  }
+
+  function renderPrompt() {
+    var name = $('appName').value.trim();
+    var color = $('themeName').value.trim();
+    var hex = lookup(color) || DEFAULT;
+    var fg = onColor(hex);
+
+    updatePhone(name, hex, fg);
+
+    plainFull = build(name || '[Nama Aplikasi]', color || '[Warna Tema]', fullBlock());
+    $('output').innerHTML = colorize(build(name || '[Nama Aplikasi]', color || '[Warna Tema]', shortBlock()));
+    $('chChars').textContent = plainFull.length.toLocaleString('id-ID') + ' karakter';
+    $('footNote').textContent = 'Ganti teks kuning dengan kode website Anda sebelum mengirim ke AI.';
+
+    $$('.sw').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-n') === color.toLowerCase()); });
+
+    var okName = !!name, okColor = !!color;
+    setCheck('name', okName, name ? trunc(name, 16) : 'Belum diisi');
+    setCheck('color', okColor, color || 'Belum diisi');
+    var n = (okName ? 1 : 0) + (okColor ? 1 : 0);
+    $('pv-s').textContent = n + ' dari 2 siap';
+  }
+  function renderAll() { renderPrompt(); }
+
+  /* ---------- Isian tidak disimpan otomatis ---------- */
+  function save() {}
+  function restore() { try { localStorage.removeItem('pps:v1'); } catch (e) {} }
+
+  /* ---------- Events ---------- */
+  COLORS.forEach(function (p) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'sw';
+    b.setAttribute('data-n', p.n.toLowerCase());
+    b.setAttribute('aria-label', 'Warna ' + p.n);
+    b.innerHTML = '<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10" fill="' + p.c + '"/><path class="tk" d="M6.4 11.4l3.2 3.2 6-6.4" stroke="' + onColor(p.c) + '"/></svg>' + p.n;
+    b.addEventListener('click', function () { $('themeName').value = p.n.toLowerCase(); renderPrompt(); save(); });
+    $('swatches').appendChild(b);
   });
-  toast.addEventListener('pointermove',function(e){
-    if(!drag)return;
-    drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
-    toast.style.transform='translate3d('+drag.dx+'px,'+drag.dy+'px,0)';
-    toast.style.opacity=Math.max(.2,1-Math.hypot(drag.dx,drag.dy)/220);
-  });
-  function release(e){
-    if(!drag)return;
-    var x=drag.dx,y=drag.dy,d=Math.max(Math.abs(x),Math.abs(y)),v=d/Math.max(1,e.timeStamp-drag.t);drag=null;
-    if(e.type==='pointerup'&&(d>48||(v>.5&&d>10))){
-      Math.abs(x)>Math.abs(y)?hide(Math.sign(x)*innerWidth,y):hide(x,Math.sign(y)*innerHeight*.6);return;
+  $('appName').addEventListener('input', function () { renderPrompt(); save(); });
+  $('themeName').addEventListener('input', function () { renderPrompt(); save(); });
+
+
+  /* ---------- Toast premium: satu fungsi, satu elemen, satu timer, satu state ---------- */
+  var ICONS = {
+    success: '<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    error: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.5h.01"/></svg>',
+    download: '<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>',
+    share: '<svg viewBox="0 0 24 24"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M6 12v7a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-7"/></svg>'
+  };
+  var Toast = (function () {
+    var DURATION = 2000, DISMISS_DIST = 48, DISMISS_VEL = 0.5;
+    var root = $('toast'), card = $('toastCard'), iconEl = $('toastIcon'), titleEl = $('toastTitle');
+    var subEl = $('toastSub'), actBtn = $('toastAct'), barEl = $('toastBar');
+    var timer = 0, hideTimer = 0, barAnim = null, action = null, drag = null, visible = false, closing = false;
+
+    function reduced() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+    function clearTimers() {
+      clearTimeout(timer); clearTimeout(hideTimer); timer = 0; hideTimer = 0;
+      if (barAnim) { try { barAnim.cancel(); } catch (e) {} barAnim = null; }
     }
-    if(!still.matches)anims.push(toast.animate([{transform:toast.style.transform,opacity:toast.style.opacity},{transform:'none',opacity:1}],{duration:160}));
-    toast.style.transform=toast.style.opacity='';
-  }
-  toast.addEventListener('pointerup',release);
-  toast.addEventListener('pointercancel',release);
-
-  /* ---------- Reaksi terhadap perubahan state PWAInstall ---------- */
-  P.on(function(type){
-    if(type==='ready'){
-      clearTimeout(existTimer);existTimer=0;annDone=false;waitVisible=null;
-      endPending();render();
-      if(tapped&&Date.now()-tapped<=10000){tapped=0;showToast('Siap dipasang','',true)}
-      else invite();
-      return;
+    function releaseDrag() {
+      if (!drag) return;
+      var id = drag.id;
+      drag = null;
+      try { card.releasePointerCapture(id); } catch (e) {}
     }
-    if(type==='installed'){endPending();render();announceInstalled('new')}
-  });
-  function displayChanged(){check();if(pending&&P.standalone())confirmed()}
-  addEventListener('pageshow',check);
-  addEventListener('load',check);
-  document.addEventListener('visibilitychange',function(){
-    check();invite();
-    if(document.visibilityState==='visible'&&waitVisible){var f=waitVisible;waitVisible=null;f()}
-  });
-  ['standalone','fullscreen','minimal-ui','window-controls-overlay'].forEach(function(m){matchMedia('(display-mode: '+m+')').addEventListener('change',displayChanged)});
-  check();invite();
+    function setPose(x, y, opacity, ms) {
+      card.style.transition = (ms && !reduced()) ? 'transform ' + ms + 'ms cubic-bezier(.22,1,.36,1), opacity ' + ms + 'ms ease' : 'none';
+      card.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+      card.style.opacity = String(opacity);
+    }
+    function finishHide() {
+      clearTimers(); releaseDrag();
+      visible = false; closing = false; action = null;
+      root.classList.remove('on');
+      card.style.transition = 'none'; card.style.transform = ''; card.style.opacity = '';
+    }
+    function dismiss(x, y) {
+      if (!visible || closing) return;
+      closing = true;
+      clearTimeout(timer); timer = 0;
+      releaseDrag();
+      if (reduced()) { finishHide(); return; }
+      setPose(x, y, 0, 200);
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(finishHide, 230);
+    }
+    function show(o) {
+      clearTimers(); releaseDrag();
+      closing = false;
+      var kind = o.kind === 'error' ? 'error' : 'info';
+      root.classList.toggle('err', kind === 'error');
+      card.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      card.setAttribute('aria-live', kind === 'error' ? 'assertive' : 'polite');
+      iconEl.innerHTML = ICONS[o.icon] || (kind === 'error' ? ICONS.error : ICONS.info);
+      titleEl.textContent = o.title || '';
+      subEl.textContent = o.sub || '';
+      subEl.hidden = !o.sub;
+      action = (o.action && typeof o.action.run === 'function') ? o.action.run : null;
+      actBtn.hidden = !action;
+      actBtn.textContent = action ? (o.action.label || 'Install') : '';
+      root.classList.add('on');
+      visible = true;
+      setPose(0, -14, 0, 0);
+      void card.offsetWidth;
+      setPose(0, 0, 1, 220);
+      if (barEl.animate) {
+        barAnim = barEl.animate([{ transform: 'scaleX(1)' }, { transform: 'scaleX(0)' }], { duration: DURATION, easing: 'linear', fill: 'forwards' });
+      }
+      timer = setTimeout(function () { dismiss(0, -14); }, DURATION);
+    }
 
-  /* ---------- Pemulihan otomatis satu kali pada kunjungan pertama ---------- */
-  ['pointerdown','keydown','input'].forEach(function(n){addEventListener(n,function(){touched=true},{once:true,capture:true})});
-  if(supported&&P.firstVisit&&'serviceWorker' in navigator){
-    navigator.serviceWorker.ready.then(function(){setTimeout(function(){
-      if(P.prompt||P.isInstalled()||touched||$('urlInput').value)return;
-      try{
-        if(sessionStorage.getItem('pwa-recovery-done'))return;
-        sessionStorage.setItem('pwa-recovery-done','1');
-      }catch(e){return}
-      location.reload();
-    },3000)});
+    card.addEventListener('pointerdown', function (e) {
+      if (!visible || closing || drag) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('.toast-act')) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, dx: 0, dy: 0 };
+      try { card.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    card.addEventListener('pointermove', function (e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag.dx = e.clientX - drag.x;
+      drag.dy = e.clientY - drag.y;
+      setPose(drag.dx, drag.dy, Math.max(0.2, 1 - Math.sqrt(drag.dx * drag.dx + drag.dy * drag.dy) / 220), 0);
+    });
+    function endDrag(e, cancelled) {
+      if (!drag || e.pointerId !== drag.id) return;
+      var d = drag;
+      releaseDrag();
+      var horizontal = Math.abs(d.dx) >= Math.abs(d.dy);
+      var dist = horizontal ? Math.abs(d.dx) : Math.abs(d.dy);
+      var vel = dist / Math.max(1, e.timeStamp - d.t);
+      if (!cancelled && (dist > DISMISS_DIST || (vel > DISMISS_VEL && dist > 8))) {
+        var dir = (horizontal ? d.dx : d.dy) < 0 ? -1 : 1;
+        dismiss(horizontal ? dir * 140 : d.dx, horizontal ? d.dy : dir * 90);
+      } else {
+        setPose(0, 0, 1, 160);
+      }
+    }
+    card.addEventListener('pointerup', function (e) { endDrag(e, false); });
+    card.addEventListener('pointercancel', function (e) { endDrag(e, true); });
+    actBtn.addEventListener('click', function () {
+      var run = action;
+      finishHide();
+      if (run) run();
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && visible) dismiss(0, -14); });
+
+    return { show: show };
+  })();
+  function showToast(options) { Toast.show(options || {}); }
+  function toast(msg) { showToast({ title: msg, icon: 'success' }); }
+
+  /* ---------- Salin ---------- */
+  var CHECK = '<path d="M20 6L9 17l-5-5"/>';
+  var COPY = '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>';
+  var timer;
+  function markCopied() {
+    $$('.copy-btn').forEach(function (b) {
+      b.classList.add('done');
+      b.querySelector('.copy-label').textContent = 'Tersalin';
+      b.querySelector('.copy-icon').innerHTML = CHECK;
+    });
+    toast('Prompt tersalin ke papan klip');
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      $$('.copy-btn').forEach(function (b) {
+        b.classList.remove('done');
+        b.querySelector('.copy-label').textContent = 'Salin prompt';
+        b.querySelector('.copy-icon').innerHTML = COPY;
+      });
+    }, 1800);
   }
+  function doCopy() {
+    function fallback() {
+      var t = document.createElement('textarea');
+      t.value = plainFull; t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); markCopied(); } catch (e) { showToast({ title: 'Gagal menyalin', sub: 'Salin manual dari kotak prompt', kind: 'error' }); }
+      document.body.removeChild(t);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(plainFull).then(markCopied, fallback);
+    else fallback();
+  }
+  $$('.copy-btn').forEach(function (b) { b.addEventListener('click', doCopy); });
+  var revealed = false;
+  function reveal() {
+    revealed = true;
+    syncGate();
+    doCopy();
+  }
+  function syncGate() {
+    $('promptGate').hidden = revealed;
+    $('promptView').hidden = !revealed;
+  }
+  $('viewCopy').addEventListener('click', reveal);
+  $('gateBtn').addEventListener('click', reveal);
+
+  /* ---------- Tombol Download: instalasi PWA ---------- */
+  (function setupInstall() {
+    var btn = $('appInstallBtn');
+    var api = window.PWAInstall;
+    if (!btn || !api) return;
+    var SEEN_KEY = 'pwa-install-toast-seen';
+    var memSeen = false, tapAt = 0, rendered = false;
+    var IOS_SUB = 'Ketuk Bagikan, lalu Tambah ke Layar Utama';
+
+    function seen() {
+      if (memSeen) return true;
+      try { if (localStorage.getItem(SEEN_KEY) === '1') return true; } catch (e) {}
+      try { if (sessionStorage.getItem(SEEN_KEY) === '1') return true; } catch (e) {}
+      return false;
+    }
+    function markSeen() {
+      memSeen = true;
+      try { localStorage.setItem(SEEN_KEY, '1'); return; } catch (e) {}
+      try { sessionStorage.setItem(SEEN_KEY, '1'); } catch (e) {}
+    }
+
+    function render() {
+      var busy = api.isProcessing();
+      if (api.isInstalled() && !busy) {
+        if (document.activeElement === btn) btn.blur();
+        btn.hidden = true;
+        return;
+      }
+      btn.hidden = false;
+      btn.disabled = busy;
+      if (busy) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+      btn.classList.toggle('ready', api.canPrompt() && !busy);
+      var label = busy ? 'Memasang aplikasi' : 'Install aplikasi';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    }
+
+    function notReady() {
+      if (api.isInApp) {
+        showToast({ title: 'Membuka di Chrome', sub: 'Ketuk tombol Download lagi di Chrome', icon: 'info' });
+        api.openInChrome();
+        return;
+      }
+      if (api.isIOS) { showToast({ title: 'Pasang aplikasi ini', sub: IOS_SUB, icon: 'share' }); return; }
+      if (!api.supportsPrompt && Date.now() - api.loadedAt > 8000) {
+        showToast({ title: 'Install belum tersedia di browser ini', kind: 'error' });
+        return;
+      }
+      tapAt = Date.now();
+      showToast({ title: 'Menyiapkan pemasangan', sub: 'Ketuk tombol Download lagi sebentar lagi', icon: 'info' });
+    }
+
+    function startInstall() {
+      if (api.isInstalled()) { render(); return; }
+      if (!api.canPrompt()) { notReady(); return; }
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+      var pending = api.install();
+      showToast({ title: 'Memasang aplikasi', sub: 'Ikuti dialog pemasangan browser', icon: 'download' });
+      pending.then(function (result) {
+        if (result === 'dismissed') showToast({ title: 'Instalasi dibatalkan', icon: 'info' });
+        else if (result === 'unavailable') showToast({ title: 'Pemasangan tidak dapat dimulai', kind: 'error' });
+        render();
+      });
+    }
+
+    function maybeInvite() {
+      if (!rendered || seen() || api.isInstalled()) return;
+      if (!(api.canPrompt() || api.isIOS)) return;
+      if (document.visibilityState !== 'visible') return;
+      markSeen();
+      if (api.isIOS) showToast({ title: 'Pasang aplikasi ini', sub: IOS_SUB, icon: 'share' });
+      else showToast({ title: 'Pasang aplikasi ini', sub: 'Akses cepat dari layar utama', icon: 'download', action: { label: 'Install', run: startInstall } });
+    }
+
+    function onState() {
+      render();
+      if (tapAt) {
+        var recent = Date.now() - tapAt < 10000;
+        if (api.canPrompt() && recent) {
+          tapAt = 0;
+          markSeen();
+          showToast({ title: 'Siap dipasang', sub: 'Ketuk Install untuk melanjutkan', icon: 'download', action: { label: 'Install', run: startInstall } });
+          return;
+        }
+        if (!recent) tapAt = 0;
+      }
+      maybeInvite();
+    }
+
+    btn.addEventListener('click', startInstall);
+    window.addEventListener('pwa-install-state', onState);
+    var pendingAnn = null;
+    function showInstalled(kind) {
+      render();
+      showToast({
+        title: 'Aplikasi berhasil terpasang',
+        sub: kind === 'existing' ? 'Aplikasi sudah ada di perangkat Anda' : 'Buka dari layar utama perangkat Anda',
+        icon: 'success'
+      });
+    }
+    function flushInstalled() {
+      if (!pendingAnn || !rendered || document.visibilityState !== 'visible') return;
+      var kind = pendingAnn;
+      pendingAnn = null;
+      showInstalled(kind);
+    }
+    window.addEventListener('pwa-installed-announce', function (e) {
+      var kind = e && e.detail && e.detail.kind === 'existing' ? 'existing' : 'new';
+      if (pendingAnn !== 'new') pendingAnn = kind;
+      flushInstalled();
+    });
+    document.addEventListener('visibilitychange', flushInstalled);
+    render();
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { rendered = true; flushInstalled(); maybeInvite(); });
+    });
+  })();
+
+  restore();
+  syncGate();
+  buildGrid();
+  renderAll();
 })();
 </script>
 </body>
