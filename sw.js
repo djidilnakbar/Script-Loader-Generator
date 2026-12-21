@@ -6,7 +6,7 @@
 'use strict';
 
 var CACHE_PREFIX = 'slg-static-';
-var CACHE_NAME = CACHE_PREFIX + 'v1';
+var CACHE_NAME = CACHE_PREFIX + 'v2';
 var NAVIGATION_TIMEOUT_MS = 6000;
 
 function scoped(path) {
