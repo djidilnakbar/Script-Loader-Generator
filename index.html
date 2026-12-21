@@ -4,21 +4,57 @@
 <meta charset="UTF-8">
 <script>
 (function(){
-  var subs=[],P=window.PWAInstall={prompt:null,installed:false,related:false,busy:false,
-    on:function(f){subs.push(f)},emit:function(t){subs.forEach(function(f){f(t)})}};
-  var KEY='pwa-installed';
-  P.mark=function(v){try{v?localStorage.setItem(KEY,'1'):localStorage.removeItem(KEY)}catch(e){console.warn('Penyimpanan diblokir')}};
+  var subs=[],mem={},KEY='pwa-installed',ANN='pwa-installed-announced';
+  var MODES=['standalone','fullscreen','minimal-ui','window-controls-overlay'];
+  var P=window.PWAInstall={prompt:null,installed:false,related:false,busy:false,accepted:false,firstVisit:false,
+    KEY:KEY,ANN:ANN,
+    on:function(f){subs.push(f)},
+    emit:function(t){subs.slice().forEach(function(f){try{f(t)}catch(e){console.warn('Subscriber PWA gagal:',e&&e.message)}})}};
+  /* Penyimpanan berlapis: localStorage, lalu sessionStorage, lalu memori */
+  var S=P.store={
+    get:function(k){
+      if(mem[k])return mem[k];
+      try{var v=localStorage.getItem(k);if(v)return v}catch(e){}
+      try{var w=sessionStorage.getItem(k);if(w)return w}catch(e){}
+      return null;
+    },
+    set:function(k,v){
+      mem[k]=v;
+      try{localStorage.setItem(k,v);return}catch(e){}
+      try{sessionStorage.setItem(k,v)}catch(e){}
+    },
+    del:function(k){
+      delete mem[k];
+      try{localStorage.removeItem(k)}catch(e){}
+      try{sessionStorage.removeItem(k)}catch(e){}
+    }
+  };
+  P.mark=function(v){v?S.set(KEY,'1'):S.del(KEY)};
+  P.standalone=function(){
+    try{
+      if(MODES.some(function(m){return matchMedia('(display-mode: '+m+')').matches}))return true;
+    }catch(e){}
+    return navigator.standalone===true;
+  };
+  /* Satu-satunya sumber kebenaran status terpasang */
   P.isInstalled=function(){
     if(P.prompt)return false;
-    if(['standalone','fullscreen','minimal-ui','window-controls-overlay'].some(function(m){return matchMedia('(display-mode: '+m+')').matches}))return true;
-    if(navigator.standalone===true||P.installed||P.related)return true;
-    try{return localStorage.getItem(KEY)==='1'}catch(e){return false}
+    if(P.standalone()||P.installed||P.related)return true;
+    return S.get(KEY)==='1';
   };
-  addEventListener('beforeinstallprompt',function(e){e.preventDefault();P.prompt=e;P.installed=P.related=P.busy=false;P.mark(false);P.emit('ready')});
-  addEventListener('appinstalled',function(){P.prompt=null;P.installed=true;P.busy=false;P.mark(true);P.emit('installed')});
+  P.confirm=function(){
+    P.prompt=null;P.installed=true;P.busy=false;P.mark(true);P.emit('installed');
+  };
+  addEventListener('beforeinstallprompt',function(e){
+    e.preventDefault();
+    P.prompt=e;P.installed=false;P.related=false;P.busy=false;P.accepted=false;
+    S.del(KEY);S.del(ANN);
+    P.emit('ready');
+  });
+  addEventListener('appinstalled',function(){P.confirm()});
   if('serviceWorker' in navigator){
     P.firstVisit=!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(function(e){console.warn('Service worker gagal:',e.message)});
+    navigator.serviceWorker.register('sw.js').catch(function(e){console.warn('Service worker gagal:',e&&e.message)});
   }
 })();
 </script>
@@ -326,6 +362,7 @@
   }
 
   .top .top-text{ flex:1 1 0; min-width:0; }
+  .top:focus{ outline:none; }
 
   #clipboardHelper{
     position:fixed;
@@ -334,10 +371,10 @@
     opacity:0;
   }
 
-  .dl{flex:0 0 auto;align-self:center;position:relative;width:44px;height:44px;margin:-4px 0;display:flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,var(--surface-2),var(--surface));color:var(--text);cursor:pointer;transition:transform .16s,opacity .16s,border-color .16s,box-shadow .16s}
+  .dl{flex:0 0 auto;align-self:center;position:relative;width:44px;height:44px;margin:-4px 0;display:flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid var(--line);background:linear-gradient(180deg,var(--surface-2),var(--surface));color:var(--text);cursor:pointer;padding:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.04);transition:transform .16s,opacity .16s,border-color .16s,box-shadow .16s}
   .dl svg{width:21px;height:21px}
   .dl.ready{color:var(--accent)}
-  .dl:hover{border-color:var(--accent);color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.28)}
+  .dl:hover{border-color:var(--accent);color:var(--accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 4px 14px rgba(0,0,0,.28)}
   .dl:active{transform:scale(.96)}
   .dl:focus-visible,.toast button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
   .dl:disabled{opacity:.6}
@@ -351,6 +388,11 @@
   .toast small{font-size:11.5px;color:var(--muted);margin-top:2px}
   .toast button{flex:0 0 auto;min-height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font:700 13px var(--sans);cursor:pointer}
   .toast .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--accent);transform-origin:left}
+  .toast .i-ok{display:none}
+  .toast.ok .i-dl{display:none}
+  .toast.ok .i-ok{display:block}
+  .toast.ok .ic{border-radius:50%;background:var(--accent);color:var(--accent-ink)}
+  @media (prefers-reduced-motion:reduce){.dl{transition:none}}
 </style>
 </head>
 <body>
@@ -571,63 +613,140 @@
 
 </script>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden>
-  <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></span><span class="tx"><b></b><small></small></span>
+  <span class="ic"><svg class="i-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><svg class="i-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span class="tx"><b></b><small></small></span>
   <button type="button">Install</button><i class="bar"></i>
 </div>
 <script>
 (function(){
-  var P=window.PWAInstall,$=function(i){return document.getElementById(i)};
+  var P=window.PWAInstall,S=P.store,$=function(i){return document.getElementById(i)};
   var btn=$('dlBtn'),toast=$('toast'),act=toast.querySelector('button'),bar=toast.querySelector('.bar');
   var title=toast.querySelector('b'),sub=toast.querySelector('small');
   var still=matchMedia('(prefers-reduced-motion: reduce)');
-  var timer=0,anims=[],drag=null,tapped=0,touched=false,start=Date.now(),SEEN='pwa-install-toast-seen',seenMem=false;
+  var DURATION=2000,SEEN='pwa-install-toast-seen';
+  var timer=0,anims=[],drag=null;
+  var start=Date.now(),tapped=0,touched=false,inviting=false;
+  var pollTimer=0,pollStop=0,existingTimer=0,announced=false,pendingKind=null;
   var ua=navigator.userAgent;
   var ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   var inApp=/Android/.test(ua)&&(/; wv\)|GSA\//.test(ua)||document.referrer.indexOf('android-app://com.google.android.googlequicksearchbox')===0);
   var supported='onbeforeinstallprompt' in window;
 
-  function stop(){clearTimeout(timer);anims.forEach(function(a){a.cancel()});anims=[];drag=null;toast.style.transform=toast.style.opacity=''}
+  /* ---------- Toast tunggal ---------- */
+  function stop(){
+    clearTimeout(timer);timer=0;
+    anims.forEach(function(a){a.cancel()});anims=[];drag=null;
+    toast.style.transform=toast.style.opacity='';
+  }
   function hide(x,y){
-    clearTimeout(timer);drag=null;
+    clearTimeout(timer);timer=0;drag=null;
     if(x===undefined||still.matches){stop();toast.hidden=true;return}
-    var a=toast.animate([{transform:toast.style.transform||'none',opacity:toast.style.opacity||1},{transform:'translate3d('+x+'px,'+y+'px,0)',opacity:0}],{duration:200,easing:'ease-out',fill:'forwards'});
-    anims.push(a);a.onfinish=function(){stop();toast.hidden=true};
+    var a=toast.animate([
+      {transform:toast.style.transform||'translate3d(0,0,0)',opacity:toast.style.opacity||'1'},
+      {transform:'translate3d('+x+'px,'+y+'px,0)',opacity:'0'}
+    ],{duration:200,easing:'ease-out',fill:'forwards'});
+    anims.push(a);
+    a.onfinish=function(){stop();toast.hidden=true};
   }
-  function showToast(t,s,action,error){
-    stop();title.textContent=t;sub.textContent=s||'';sub.hidden=!s;act.hidden=!action;
-    toast.setAttribute('role',error?'alert':'status');toast.hidden=false;
+  function showToast(t,s,o){
+    o=o||{};
+    stop();
+    title.textContent=t;sub.textContent=s||'';sub.hidden=!s;act.hidden=!o.action;
+    toast.classList.toggle('ok',!!o.ok);
+    toast.setAttribute('role',o.error?'alert':'status');
+    toast.hidden=false;
     if(!still.matches)anims.push(toast.animate([{transform:'translateY(-12px)',opacity:0},{transform:'none',opacity:1}],{duration:180,easing:'ease-out'}));
-    anims.push(bar.animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:2000,easing:'linear',fill:'forwards'}));
-    timer=setTimeout(function(){hide(0,-80)},2000);
+    anims.push(bar.animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:DURATION,easing:'linear',fill:'forwards'}));
+    timer=setTimeout(function(){hide(0,-80)},DURATION);
   }
+  function onRendered(fn){requestAnimationFrame(function(){requestAnimationFrame(fn)})}
 
+  /* ---------- Render tombol (satu-satunya tempat state tombol berubah) ---------- */
   function render(){
-    var gone=P.isInstalled();
+    var gone=P.isInstalled()&&!P.busy;
     if(gone&&document.activeElement===btn)$('appTop').focus();
-    btn.hidden=gone;btn.disabled=P.busy;
-    btn.classList.toggle('ready',!!P.prompt);
+    btn.hidden=gone;
+    btn.disabled=P.busy;
+    btn.classList.toggle('ready',!!P.prompt&&!gone);
     var label=P.busy?'Memasang aplikasi':'Install aplikasi';
     btn.setAttribute('aria-label',label);btn.title=label;btn.setAttribute('aria-busy',String(P.busy));
+    scheduleExisting();
   }
   function check(){
     render();
-    if(!navigator.getInstalledRelatedApps)return;
-    navigator.getInstalledRelatedApps().then(function(l){P.related=l.length>0;render()}).catch(function(e){console.warn('Cek aplikasi gagal:',e.message)});
+    if(!navigator.getInstalledRelatedApps||P.prompt)return;
+    try{
+      navigator.getInstalledRelatedApps().then(function(l){
+        var r=!!(l&&l.length);
+        if(!P.prompt&&r!==P.related){P.related=r;render()}
+      }).catch(function(){});
+    }catch(e){}
   }
+
+  /* ---------- Notifikasi berhasil terpasang (satu jalur, anti duplikat) ---------- */
+  function flushAnnounce(){
+    if(!pendingKind||document.visibilityState!=='visible')return;
+    var kind=pendingKind;pendingKind=null;
+    onRendered(function(){
+      showToast('Aplikasi berhasil terpasang',kind==='new'?'Buka dari layar utama perangkat Anda':'Aplikasi sudah ada di perangkat Anda',{ok:true});
+    });
+  }
+  function announceInstalled(kind){
+    if(announced)return;
+    if(kind==='existing'&&(S.get(P.ANN)||P.standalone()))return;
+    announced=true;
+    S.set(P.ANN,'1');
+    pendingKind=kind;
+    flushAnnounce();
+  }
+  function scheduleExisting(){
+    if(existingTimer||announced||P.busy||P.prompt||P.standalone()||!P.isInstalled()||S.get(P.ANN))return;
+    existingTimer=setTimeout(function(){
+      existingTimer=0;
+      if(P.busy||P.prompt||P.standalone()||!P.isInstalled())return;
+      announceInstalled('existing');
+    },1500);
+  }
+  function stopPoll(){clearInterval(pollTimer);clearTimeout(pollStop);pollTimer=pollStop=0}
+  function poll(){
+    if(P.standalone()){P.confirm();return}
+    if(!navigator.getInstalledRelatedApps)return;
+    try{
+      navigator.getInstalledRelatedApps().then(function(l){if(l&&l.length&&pollTimer)P.confirm()}).catch(function(){});
+    }catch(e){}
+  }
+  function startPoll(){
+    stopPoll();
+    pollTimer=setInterval(poll,2000);
+    pollStop=setTimeout(function(){stopPoll();if(P.busy){P.busy=false;render()}},30000);
+  }
+
+  /* ---------- Install ---------- */
   async function install(){
     if(P.busy)return;
-    render();
-    if(P.isInstalled())return;
+    if(P.isInstalled()){render();return}
     var ev=P.prompt;
     if(ev){
-      P.prompt=null;P.busy=true;render();showToast('Memasang aplikasi');
+      P.prompt=null;P.busy=true;render();
+      showToast('Memasang aplikasi');
+      var choice;
       try{
         ev.prompt();
-        var c=await ev.userChoice;
-        if(c.outcome==='accepted'){P.installed=true;P.mark(true)}
-        else showToast('Instalasi dibatalkan');
-      }catch(e){console.warn('Prompt gagal:',e.message);showToast('Instalasi gagal','Coba lagi nanti',false,true)}
-      P.busy=false;render();return;
+        choice=await ev.userChoice;
+      }catch(e){
+        console.warn('Prompt gagal:',e&&e.message);
+        P.busy=false;render();
+        showToast('Instalasi gagal','Coba lagi nanti',{error:true});
+        return;
+      }
+      if(choice&&choice.outcome==='accepted'){
+        P.accepted=true;P.mark(true);
+        if(!P.installed)startPoll();
+        render();
+      }else{
+        P.busy=false;render();
+        showToast('Instalasi dibatalkan');
+      }
+      return;
     }
     if(ios){showToast('Pasang di perangkat ini','Ketuk Bagikan, lalu Tambah ke Layar Utama');return}
     if(inApp){
@@ -637,28 +756,30 @@
     }
     tapped=Date.now();
     if(Date.now()-start<=8000)showToast('Menyiapkan pemasangan','Ketuk tombol Download lagi sebentar lagi');
-    else if(!supported)showToast('Install belum tersedia di browser ini','',false,true);
+    else if(!supported)showToast('Install belum tersedia di browser ini','',{error:true});
     else showToast('Belum ada izin pasang','Cek menu browser: Instal aplikasi');
   }
 
+  /* ---------- Toast ajakan (tepat satu kali seumur perangkat) ---------- */
   function invite(){
-    var seen=seenMem;
-    try{seen=seen||localStorage.getItem(SEEN)||sessionStorage.getItem(SEEN)}catch(e){}
-    if(seen||P.isInstalled()||(!P.prompt&&!ios))return;
-    requestAnimationFrame(function(){requestAnimationFrame(function(){
-      if(seenMem||document.visibilityState!=='visible'||(!P.prompt&&!ios))return;
-      seenMem=true;
-      try{localStorage.setItem(SEEN,'1')}catch(e){try{sessionStorage.setItem(SEEN,'1')}catch(x){}}
-      showToast('Pasang aplikasi ini',ios?'Ketuk Bagikan, lalu Tambah ke Layar Utama':'',!ios);
-    })});
+    if(inviting||S.get(SEEN)||P.isInstalled()||(!P.prompt&&!ios))return;
+    if(document.visibilityState!=='visible')return;
+    inviting=true;
+    onRendered(function(){
+      if(S.get(SEEN)||document.visibilityState!=='visible'||P.isInstalled()||(!P.prompt&&!ios)){inviting=false;return}
+      S.set(SEEN,'1');
+      showToast('Pasang aplikasi ini',ios?'Ketuk Bagikan, lalu Tambah ke Layar Utama':'',{action:!ios});
+    });
   }
 
+  /* ---------- Listener ---------- */
   btn.addEventListener('click',install);
   act.addEventListener('click',function(){hide();install()});
   addEventListener('keydown',function(e){if(e.key==='Escape'&&!toast.hidden)hide()});
   toast.addEventListener('pointerdown',function(e){
-    if(e.target===act||!e.isPrimary)return;
-    drag={x:e.clientX,y:e.clientY,t:e.timeStamp,dx:0,dy:0};toast.setPointerCapture(e.pointerId);
+    if(!e.isPrimary||(e.target.closest&&e.target.closest('button')))return;
+    drag={x:e.clientX,y:e.clientY,t:e.timeStamp,dx:0,dy:0};
+    try{toast.setPointerCapture(e.pointerId)}catch(x){}
   });
   toast.addEventListener('pointermove',function(e){
     if(!drag)return;
@@ -668,30 +789,50 @@
   });
   function release(e){
     if(!drag)return;
-    var x=drag.dx,y=drag.dy,d=Math.max(Math.abs(x),Math.abs(y)),v=d/Math.max(1,e.timeStamp-drag.t);drag=null;
+    var x=drag.dx,y=drag.dy,d=Math.max(Math.abs(x),Math.abs(y)),v=d/Math.max(1,e.timeStamp-drag.t);
+    var from={transform:toast.style.transform||'translate3d(0,0,0)',opacity:toast.style.opacity||'1'};
+    drag=null;
     if(e.type==='pointerup'&&(d>48||(v>.5&&d>10))){
-      Math.abs(x)>Math.abs(y)?hide(Math.sign(x)*innerWidth,y):hide(x,Math.sign(y)*innerHeight*.6);return;
+      if(Math.abs(x)>Math.abs(y))hide(Math.sign(x)*innerWidth,y);else hide(x,Math.sign(y)*innerHeight*.6);
+      return;
     }
-    if(!still.matches)anims.push(toast.animate([{transform:toast.style.transform,opacity:toast.style.opacity},{transform:'none',opacity:1}],{duration:160}));
     toast.style.transform=toast.style.opacity='';
+    if(!still.matches)anims.push(toast.animate([from,{transform:'translate3d(0,0,0)',opacity:'1'}],{duration:160}));
   }
   toast.addEventListener('pointerup',release);
   toast.addEventListener('pointercancel',release);
 
   P.on(function(type){
-    render();
-    if(type==='installed')showToast('Aplikasi berhasil terpasang');
+    if(type==='installed'){
+      stopPoll();render();
+      announceInstalled('new');
+    }
     if(type==='ready'){
-      if(tapped&&Date.now()-tapped<=10000){tapped=0;showToast('Siap dipasang','',true)}
-      else invite();
+      stopPoll();clearTimeout(existingTimer);existingTimer=0;
+      announced=false;pendingKind=null;
+      render();
+      if(tapped&&Date.now()-tapped<=10000){
+        tapped=0;S.set(SEEN,'1');
+        showToast('Siap dipasang','',{action:true});
+      }else invite();
     }
   });
+  function modeChanged(){
+    if(P.accepted&&!P.installed&&P.standalone()){P.confirm();return}
+    check();
+  }
   addEventListener('pageshow',check);
   addEventListener('load',check);
-  document.addEventListener('visibilitychange',function(){check();invite()});
-  ['standalone','fullscreen','minimal-ui','window-controls-overlay'].forEach(function(m){matchMedia('(display-mode: '+m+')').addEventListener('change',check)});
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState!=='visible')return;
+    check();invite();flushAnnounce();
+  });
+  ['standalone','fullscreen','minimal-ui','window-controls-overlay'].forEach(function(m){
+    try{matchMedia('(display-mode: '+m+')').addEventListener('change',modeChanged)}catch(e){}
+  });
   check();invite();
 
+  /* ---------- Pemulihan otomatis SATU kali pada kunjungan pertama ---------- */
   ['pointerdown','keydown','input'].forEach(function(n){addEventListener(n,function(){touched=true},{once:true,capture:true})});
   if(supported&&P.firstVisit&&'serviceWorker' in navigator){
     navigator.serviceWorker.ready.then(function(){setTimeout(function(){
@@ -701,7 +842,7 @@
         sessionStorage.setItem('pwa-recovery-done','1');
       }catch(e){return}
       location.reload();
-    },3000)});
+    },3000)}).catch(function(){});
   }
 })();
 </script>
